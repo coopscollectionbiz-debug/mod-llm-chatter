@@ -135,7 +135,7 @@ Patch 1's scoped delivery calls `Channel::CanSpeak`. That member exists only in 
 
 Full numbers are in `CHATTER-2.0-TEST-RESULTS.md` (the "Full integration" sections). In brief:
 
-- **Unit tests.** 616 passed offline, 0 failed.
+- **Unit tests.** 632 passed offline (4 skipped), 0 failed.
 - **C++ policy tests.** Green on MSVC and on GCC 15.2 `-Werror`.
 - **Builds.** Windows staging and Linux/GCC (`source-next` copy) both exit 0.
 - **Real-client end-to-end runs.** A headless 3.3.5a client on an isolated realm passed 12/12 with a Human companion and 12/12 with a Worgen companion. The Patch 1 rollback on the migrated schema passed 6/6.
