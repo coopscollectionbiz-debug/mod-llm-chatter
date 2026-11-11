@@ -172,3 +172,25 @@ Full numbers are in `CHATTER-2.0-TEST-RESULTS.md` (the "Full integration" sectio
 - **Follow-up guards from that run.**
   - `contradicts_low_power`: a "ready" reply at low mana is replaced with "mana sec".
   - `out_of_world`: replies pointing to websites, databases or wikis are rejected.
+
+## 11. Evaluation log (for later quality reviews)
+
+`tools/chatter_evallog.py` records every model generation together with what happened to it, so the output can be reviewed in depth later without guessing. It is off by default (`LLMChatter.EvalLog.Enable = 0`).
+
+The existing request log (`llm_requests.jsonl`) is unchanged. It keeps only the prompt and response and one 50 MB backup. The evaluation log adds the links below.
+
+| Record | Written when | Main fields |
+|---|---|---|
+| `session` | bridge start | code version, provider, model, temperature, pipeline, mode, unslop and knowledge settings |
+| `gen` | every model call | `gen_id`, event id and type, label, surface, scope, event context (zone, group…), player message, exact system and user prompt sent, raw response, latency, failure, guard verdict (`invented_self_stat`, `ungrounded_source`, `out_of_world`) |
+| `verdict` | a later decision about a generation | reactive claim check (`contradicts_low_power`, `unsupported_*`), fallback line used |
+| `line` | each chat line the bridge tries to queue | text before and after unslop, unslop fixes, status (`queued`, `unslop.*`, `not_admitted`, `no_claim_column`), message id, channel, bot |
+| `outcome` | read back from `llm_chatter_messages` before the row is pruned | delivered, or `drop_reason`; `row_missing` when a worldserver restart wiped it |
+
+- **Linking.** Each event (and each ambient or idle build) gets its own scope, so a line links only to the generation that produced it. A line written outside any scope links to a generation from the same thread in the last 120 s, or to none.
+- **Delivery results.** The bridge's 60-second cleanup reads the delivery state of queued lines just before it prunes delivered rows (they are deleted an hour after delivery).
+- **Files.** One `chatter-eval-YYYYMMDD.jsonl` per UTC day in `EvalLog.Dir` (default `<RequestLog dir>/eval`). Finished days are gzipped. Days older than `RetentionDays` (30) are deleted, and the oldest go first above `MaxTotalMB` (1024).
+- **Cost.** About 13 µs per event on the call path; writing happens on a background thread through a bounded queue (dropped records are counted, never blocking). About 6–7 KB per generation before compression, mostly the prompt.
+- **Privacy.** The log holds player chat and character names and stays on local disk. API keys are never part of a record (tested). With `RedactWhispers = 1` (default), whisper prompts, responses, player text and lines are replaced with `[redacted whisper]`; timings, verdicts and delivery results are kept. `SamplePercent` records a share of generations; their lines and results follow them.
+- **Reading it.** `python tools/evallog_report.py <dir> [--since …] [--surface …] [--export joined.jsonl]` joins the records into one per generation. Per surface it reports volume, latency, guard and claim rejections, unslop fixes and drops, AI tells left in queued lines, delivery rate and drop reasons. The export is the input for a deeper review (for example, re-scoring with the `real_model_eval.py` metrics).
+- **Independent of rollback.** The log works under `Dialogue.Pipeline=1` too, so legacy and 2.0 output can be compared.

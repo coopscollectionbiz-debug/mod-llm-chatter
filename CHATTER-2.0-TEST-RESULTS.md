@@ -333,3 +333,10 @@ The scorer was tightened after a first pass undercounted: it now catches numeric
   - **Not measured.** Whether the new prompt line makes the model mention low mana by itself. That needs another paid run. Until then the fallback covers it.
   - **Tests.** 16 new tests; full suite **632 passed, 4 skipped**.
 - **New eval metrics.** `ai_tells` and `needs_unslop` are now part of `real_model_eval.py` scoring.
+
+## Evaluation log
+
+- **Unit tests.** `tools/tests/test_evallog.py` (13 tests): linking gen → verdict → line → outcome; whisper redaction on and off; sampling; no linking across events; each fate in `insert_chat_message`; the guard verdict recorded from `call_llm`; delivery results harvested (delivered, dropped, row missing, give-up after 2 h); day pruning, size cap and gzip; full-queue drop counting; API key never written; report join and summary. Full suite **645 passed, 4 skipped**.
+- **Overhead (this workstation, 5,000 events with 3 KB prompts).** 12.6 µs per event on the call path; the background writer drained 10,000 records in 0.17 s; about 6.7 KB per generation before gzip. No records dropped.
+- **Staging end to end (fake provider, real worldserver, MySQL and client).** All 12 scenarios passed with the log on. The log held 2 bridge sessions, 23 generations, 5 lines, 1 verdict (`unsupported_power_claim`, from the claim-revalidation scenario) and 3 delivery results read back from `llm_chatter_messages` (all delivered, 16–28 s after queuing). Whisper content was redacted, and no key or password text appeared in the file.
+- **Limitation.** Lines queued in the last minute before the bridge stops get no delivery record (tracking is in memory; 2 of 5 in the staging run). `evallog_report.py` lists them as `awaiting_or_unknown`. The rollback leg used a separate static config without the log keys, so it was not logged.

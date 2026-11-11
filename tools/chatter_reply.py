@@ -165,6 +165,9 @@ def generate_reactive_reply(*, client, config, speaker, channel, asker, message,
                 # The true answer is known and short ("mana sec"); say that instead.
                 result.message = fallback_reply([e for e in used if e.kind == 'live_self'], profile)
                 result.fallback = bool(result.message)
+            from chatter_evallog import record_verdict
+            record_verdict(rejected=rejected, parsed=parse_reply(response, speaker['name']),
+                           fallback=result.message or '')
     if result.message:
         result.claims = derive_claims(used, guid)
     stats['total_ms'] = int((time.monotonic() - started) * 1000)

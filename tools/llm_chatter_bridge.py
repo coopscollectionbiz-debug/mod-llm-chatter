@@ -875,7 +875,9 @@ def process_single_event(event, client, config):
                 logger.debug("event %s %s quiet: %s", event_id, event_type, reason)
                 return False
             poll_deliveries(db)
-            with dispatch_context(db, event), event_context(db, config, event):
+            from chatter_evallog import scope as evallog_scope
+            with dispatch_context(db, event), event_context(db, config, event), \
+                    evallog_scope(event_id, event_type):
                 return handler(db, client, config, event)
 
         # Unknown event type — no handler registered.
@@ -1306,6 +1308,11 @@ def main():
         init_request_logger,
     )
     init_request_logger(config)
+    # Evaluation log (no-op if disabled): generations linked to their fate.
+    from chatter_evallog import configure as configure_evallog, shutdown as shutdown_evallog
+    configure_evallog(config)
+    import atexit
+    atexit.register(shutdown_evallog)
 
     # Derive snapshot dir from log path
     import os as _os
@@ -2122,6 +2129,10 @@ def main():
                     >= cleanup_interval
                 ):
                     if use_event_system:
+                        # Delivery results for the eval log, read
+                        # before delivered rows are pruned.
+                        from chatter_evallog import harvest_outcomes
+                        harvest_outcomes(db)
                         cleanup_expired_events(
                             db, active_event_ids
                         )

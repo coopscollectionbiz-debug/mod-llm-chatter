@@ -180,6 +180,69 @@ LLMChatter.RequestLog.Path = /logs/llm_requests.jsonl
 #
 LLMChatter.RequestLog.MaxSizeMB = 50
 
+#
+#   LLMChatter.EvalLog.Enable
+#       Evaluation log for later quality reviews. Every
+#       model call is recorded with its surface, event,
+#       context, exact prompt, raw response, latency and
+#       guard verdict, linked to the chat lines it
+#       produced (text before/after unslop, why a line
+#       was not queued) and to the delivery result
+#       (delivered, or drop_reason). Daily JSONL files;
+#       summarise with tools/evallog_report.py.
+#       Writes happen on a background thread.
+#       Holds player chat and character names: local
+#       disk only, never sent anywhere.
+#       Default: 0 (disabled)
+#       [BRIDGE]
+#
+LLMChatter.EvalLog.Enable = 0
+
+#
+#   LLMChatter.EvalLog.Dir
+#       Directory for chatter-eval-YYYYMMDD.jsonl files.
+#       Default: (empty -> <RequestLog dir>/eval)
+#       [BRIDGE]
+#
+LLMChatter.EvalLog.Dir =
+
+#
+#   LLMChatter.EvalLog.RetentionDays
+#   LLMChatter.EvalLog.MaxTotalMB
+#       Days are deleted after RetentionDays; the oldest
+#       days go first when the directory exceeds
+#       MaxTotalMB. Default: 30 / 1024
+#       [BRIDGE]
+#
+LLMChatter.EvalLog.RetentionDays = 30
+LLMChatter.EvalLog.MaxTotalMB = 1024
+
+#
+#   LLMChatter.EvalLog.SamplePercent
+#       Percentage of generations recorded (lines and
+#       outcomes follow their generation). Default: 100
+#       [BRIDGE]
+#
+LLMChatter.EvalLog.SamplePercent = 100
+
+#
+#   LLMChatter.EvalLog.RedactWhispers
+#       1 replaces the text of private whispers (prompt,
+#       response, player message, lines) with
+#       "[redacted whisper]"; timings, verdicts and
+#       outcomes are kept. 0 records them in full.
+#       Default: 1
+#       [BRIDGE]
+#
+LLMChatter.EvalLog.RedactWhispers = 1
+
+#
+#   LLMChatter.EvalLog.Compress
+#       Gzip each finished day. Default: 1
+#       [BRIDGE]
+#
+LLMChatter.EvalLog.Compress = 1
+
 ###############################################################################
 # LLM PROVIDER SETTINGS [BRIDGE]
 ###############################################################################

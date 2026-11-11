@@ -685,17 +685,27 @@ def insert_chat_message(
             # GroupChatter.Enable.
             owner_subsystem = 'other'
 
+    from chatter_evallog import record_line
     from chatter_surfaces import admit_line, note_rejected_line
     from chatter_unslop import process_line
-    message, slop_reason, _ = process_line(message)
+    raw_message = message
+
+    def _evallog(status, final=None, message_id=None):
+        record_line(raw=raw_message, final=final, fixes=fixes, status=status, message_id=message_id,
+                    channel=channel, bot_guid=bot_guid, bot_name=bot_name, sequence=sequence,
+                    event_id=event_id)
+
+    message, slop_reason, fixes = process_line(message)
     if slop_reason:
         # Reads like an assistant, not a player: silence instead. An opener
         # that fails takes the rest of its conversation with it.
         note_rejected_line(slop_reason, sequence)
+        _evallog(f'unslop.{slop_reason}', message)
         return None
     if not admit_line(message, sequence, channel):
         # Repeats this scope's recent chatter; the whole dispatch stays
         # quiet (checked before any party slot is reserved).
+        _evallog('not_admitted', message)
         return None
 
     final_delay = delay_seconds
@@ -717,6 +727,7 @@ def insert_chat_message(
         logger.warning(
             "llm_chatter_messages.claim_json missing; apply the Chatter 2.0 "
             "migration. Dropping claim-bearing reply for event %s", event_id)
+        _evallog('no_claim_column', message)
         return None
 
     claim_column = ', claim_json' if claim_json else ''
@@ -754,7 +765,9 @@ def insert_chat_message(
     record_generated(channel)
     from chatter_relationships import note_output, safe
     safe(lambda: note_output(cursor.lastrowid, bot_guid, bot_name, message))
-    return getattr(cursor, "lastrowid", None) or True
+    message_id = getattr(cursor, "lastrowid", None)
+    _evallog('queued', message, message_id if isinstance(message_id, int) else None)
+    return message_id or True
 
 
 def query_item_details(

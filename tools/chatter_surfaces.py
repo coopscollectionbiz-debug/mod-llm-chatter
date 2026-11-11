@@ -371,7 +371,9 @@ def initiation_gate(kind):
                 return silent
             token = _dispatch.set(Dispatch(event_type, extra, values.get('db'), scope))
             try:
-                return builder(*args, **kwargs)
+                from chatter_evallog import scope as evallog_scope
+                with evallog_scope(None, event_type):
+                    return builder(*args, **kwargs)
             finally:
                 _dispatch.reset(token)
         return wrapped

@@ -32,6 +32,7 @@ Merge the `CHATTER 2.0` keys of `conf/mod_llm_chatter.conf.dist` into the produc
 | `LLMChatter.Lifecycle.*` | defaults (45 / 20 / 40 / 3 / 4096) | Player quiet time, initiation gap, conversation window, reply-chain cap, scope bound |
 | `LLMChatter.PlayerChat.ConversationalWho` | 1 **only with** the Playerbots branch, otherwise 0 | Applies to world and bridge |
 | `LLMChatter.Unslop.Enable` / `Unslop.RejectSoftTells` | 1 / 2 | Removes AI writing tells from chat lines and drops assistant-voice lines. Watch the `skipped.unslop.*` metrics |
+| `LLMChatter.EvalLog.Enable` | 1 if you want material for a later quality review | Generations linked to lines and delivery results; daily files, 30-day retention, whispers redacted. Local disk only. See FULL-INTEGRATION §11 |
 | `LLMChatter.Knowledge.Enable` | 1 | Preferably use a SELECT-only user (`Knowledge.User` / `Password`) |
 | `LLMChatter.Context.LiveStateEnable` | 1 | |
 | `LLMChatter.Whisper.Enable` | **0, then 1 after the supervised session** | Applies to world and bridge |
@@ -95,6 +96,7 @@ Take these before deploying:
   - Rejection rates: `rejected=unsupported_power_claim` and `unsupported_sighting_claim`.
 - **`chatter_surfaces.stats()` counters.** Per surface: `player_precedence`, `conversation_active`, `initiation_gap`, `chain_limit`, `repeat_dropped`, `knowledge`, `rss`. If ambient volume drops too far, lower `Lifecycle.PlayerQuietSeconds` or `InitiationGapSeconds`.
 - **Grounding guards.** `skipped.llm.reply.invented_self_stat`, `skipped.llm.reply.ungrounded_source` and `skipped.llm.reply.out_of_world`, plus the `*.source_unknown` counter in `chatter_surfaces.stats()`. Trace `rejected=contradicts_low_power` marks a "ready" reply at low mana that was replaced with "mana sec".
+- **Evaluation log** (if enabled). `chatter_evallog.stats()`: `dropped` and `errors` should stay 0; `awaiting_outcome` should stay small. Summarise with `python tools/evallog_report.py <dir>`.
 - **`[DIAG]`.** `llm.circuit_open`, `llm.deadline`, provider latency and failures.
 - **Delivery `fetch_ms_avg/max`.** A multi-second max was seen once while a bridge was restarting.
 

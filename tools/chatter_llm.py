@@ -650,6 +650,8 @@ def call_llm(
             )
         except Exception:
             pass
+    raw_result = result
+    rejected = ''
     if result:
         # Grounding guards on every surface (invented own stats, guessed drop
         # sources). A discarded reply behaves like a failed request: silence,
@@ -662,6 +664,15 @@ def call_llm(
             if metadata is not None:
                 metadata['rejected'] = rejected
             result = None
+    try:
+        from chatter_evallog import record_generation
+        record_generation(
+            label=label, provider=provider, model=model, temperature=temperature,
+            max_tokens=max_tokens, duration_ms=duration_ms, system_prompt=sys_msg,
+            user_prompt=sent_user_msg, response=raw_result, failed=failed, guard=rejected,
+            metadata=metadata)
+    except Exception:
+        pass
     return result
 
 

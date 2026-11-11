@@ -318,7 +318,8 @@ def test_integration_points():
     assert 'configure_surfaces(config)' in bridge
     body = bridge[bridge.index('def process_single_event'):]
     assert body.index('admit_event(event)') < body.index('poll_deliveries(db)')
-    assert 'with dispatch_context(db, event), event_context(db, config, event):' in body
+    assert 'with dispatch_context(db, event), event_context(db, config, event), \\' in body
+    assert 'evallog_scope(event_id, event_type):' in body
     for name, fn in (('chatter_ambient.py', 'process_statement'), ('chatter_ambient.py', 'process_conversation'),
                      ('chatter_group.py', '_idle_single_statement'), ('chatter_group.py', '_idle_conversation')):
         assert re.search(r"@initiation_gate\('(general|party)'\)\ndef " + fn + r'\(', SOURCE[name]), fn
