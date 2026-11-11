@@ -326,4 +326,10 @@ The scorer was tightened after a first pass undercounted: it now catches numeric
     - "heals ready?" with 22% mana got "yeah, got some heals", which skips the low-mana fact the prompt supplied.
     - A General source question got "maybe check a database or something?", which is out of character.
   - The rule is kept as a cheap guard for other models and roleplay mode, where tells are more likely.
+- **Fixes for the two weak replies.**
+  - **Low-power readiness.** When the bot's own mana (or other power) is low, the reply prompt now says so in plain words. `unsupported_claim` rejects a "ready" reply that doesn't mention the low power (`contradicts_low_power`). The rejected reply is replaced with the evidence-backed fallback ("mana sec"), which carries the `power_low` claim, so the player still gets a true answer.
+  - **Out-of-world references.** `SOURCE_RULE` now forbids pointing players to websites, databases, wikis or guides. `check_reply` rejects replies that mention a database, wowhead, wiki, google, forums, discord and similar on every non-exempt surface (`out_of_world`), unless the player brought it up first.
+  - **Replay of all 71 saved model replies (runs 1–3, no new requests).** It caught the three "heals ready?" answers that ignored low mana (2 in run 1, which had not been noticed, and 1 in run 3) and the "database" line. No other reply was flagged.
+  - **Not measured.** Whether the new prompt line makes the model mention low mana by itself. That needs another paid run. Until then the fallback covers it.
+  - **Tests.** 16 new tests; full suite **632 passed, 4 skipped**.
 - **New eval metrics.** `ai_tells` and `needs_unslop` are now part of `real_model_eval.py` scoring.

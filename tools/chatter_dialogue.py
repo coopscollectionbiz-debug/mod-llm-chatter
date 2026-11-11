@@ -113,6 +113,12 @@ def build_reply_prompt(*, speaker, profile_line, profile, channel, audience_note
     if data:
         lines.append('DATA:')
         lines.append(data)
+    low = own_low_power(used, speaker.get('guid', 0))
+    if low:
+        # Eval: "heals ready?" at 22% mana got "yeah, got some heals". DATA
+        # alone was not enough; state the consequence plainly.
+        lines.append(f'Your {low} is low right now. If asked whether you are ready, say you need '
+                     f'{low} first; do not say you are ready.')
     if extra_note:
         lines.append(extra_note)
     lines.append(f'{asker} just said: ' + json.dumps(message, ensure_ascii=False))
@@ -167,6 +173,22 @@ _RARE_SEEN_CLAIM = re.compile(r"\b(i (?:can )?see (?:it|him|her|the rare)|it'?s 
                               r"(?:he|she|it) is right here)\b", re.I)
 
 
+_READY_CLAIM = re.compile(
+    r"^\W*(?:ya+|yeah?|yep|yup|yes|sure|ready|ok(?:ay)?|good to go|all good|all set)\b|"
+    r"\b(?:i'?m|im|i am) (?:ready|good|set)\b|\bgood to go\b|\b(?:got|have) (?:some |plenty of |enough )?"
+    r"(?:heals|mana)\b|\bfull (?:mana|energy|rage)\b", re.I)
+_LOW_POWER_ACK = re.compile(r"\b(oom|low|need|drink|drinking|regen|sec|wait|hold on|hang on|moment|min)\b", re.I)
+
+
+def own_low_power(used, bot_guid):
+    """Power name ('mana', ...) when the bot's own live evidence says it is low, else ''."""
+    for item in used:
+        if (item.kind == 'live_self' and item.facts.get('power_low')
+                and int(getattr(item, 'observer', 0) or 0) == int(bot_guid or 0)):
+            return str(item.facts.get('power') or 'mana')
+    return ''
+
+
 def unsupported_claim(message, used, bot_guid):
     """Name of a live claim in ``message`` that the evidence does not support.
 
@@ -174,11 +196,14 @@ def unsupported_claim(message, used, bot_guid):
     low mana without (or against) its own power evidence, or a sighting it
     was not shown, would otherwise go out unchecked. Returns '' when fine.
     """
-    text = message or ''
+    text = (message or '').replace('’', "'")
     mine = [e for e in used if int(getattr(e, 'observer', 0) or 0) == int(bot_guid)]
     if _LOW_POWER_CLAIM.search(text) and not any(
             e.kind == 'live_self' and e.facts.get('power_low') for e in mine):
         return 'unsupported_power_claim'
+    if (own_low_power(used, bot_guid) and _READY_CLAIM.search(text)
+            and not _LOW_POWER_ACK.search(text)):
+        return 'contradicts_low_power'  # "yeah, got some heals" at 22% mana
     if _RARE_SEEN_CLAIM.search(text) and not any(
             e.kind == 'rare_seen' and e.status == 'found' for e in mine):
         return 'unsupported_sighting_claim'

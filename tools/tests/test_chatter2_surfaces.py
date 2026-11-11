@@ -384,3 +384,25 @@ def test_live_claims_need_evidence():
     assert unsupported_claim('hey, whats up', [], 7) == ''
     rare = Evidence('rare_seen', 'observed', 'found', {'spawn': 1, 'entry': 2, 'name': 'Mor'}, observer=7)
     assert unsupported_claim("it's right here", [rare], 7) == ''
+
+
+@pytest.mark.parametrize('reply,expected', [
+    ('yeah, got some heals', 'contradicts_low_power'),
+    ("i'm ready", 'contradicts_low_power'),
+    ('yep, good to go', 'contradicts_low_power'),
+    ('full mana, go', 'contradicts_low_power'),
+    ('yeah, need to drink first', ''),
+    ('one sec, low on mana', ''),
+    ('oom, give me a moment', ''),
+    ('watch the patrol on the left', ''),
+])
+def test_ready_claim_against_low_power(reply, expected):
+    from chatter_dialogue import unsupported_claim
+    low = Evidence('live_self', 'observed', 'found', {'power': 'mana', 'power_pct': 22, 'power_low': True},
+                   audience='party', observer=7)
+    ok = Evidence('live_self', 'observed', 'found', {'power': 'mana', 'power_pct': 90, 'power_low': False},
+                  audience='party', observer=7)
+    assert unsupported_claim(reply, [low], 7) == expected
+    if expected:
+        assert unsupported_claim(reply, [ok], 7) == ''  # true when mana is fine
+        assert unsupported_claim(reply, [low], 8) == ''  # someone else's mana

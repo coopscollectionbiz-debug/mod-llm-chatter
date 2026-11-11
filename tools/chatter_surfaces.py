@@ -461,7 +461,15 @@ def _rss(policy, label, config, metadata):
 
 SOURCE_RULE = ('SOURCE RULE: DATA has no verified source for what the player is asking about. Do not name '
                'mobs, creature types, zones, NPCs or vendors as where it drops, comes from or is sold. Say you '
-               'are not sure, or suggest checking, in your own voice.')
+               'are not sure, or suggest asking around, in your own voice. Never point them to websites, '
+               'databases, wikis or guides outside the game.')
+# Real-world references break the illusion that bots are players inside the
+# world (eval: "maybe check a database or something?"). Rejected on every
+# non-exempt surface.
+_OUT_OF_WORLD = re.compile(
+    r"\b(databases?|wowhead|thottbot|allakhazam|wikis?|wowpedia|wowwiki|google|googling|youtube|reddit|"
+    r"forums?|discord|websites?|internet|web ?site|look (?:it |that )?up online|online guides?|"
+    r"chat ?gpt|openai)\b", re.I)
 _SOURCE_QUESTION = re.compile(
     r"\b(where|who|what)\b[^?.!]{0,60}\b(drops?|dropped|loot(?:s|ed)?|farm|get|find|buy|sells?|comes? from|"
     r"obtain)\b|\bwhat drops\b", re.I)
@@ -508,6 +516,8 @@ def check_reply(response, prompt, label):
     - ``invented_self_stat``: a concrete health/mana percentage the prompt never gave.
     - ``ungrounded_source``: the player asked where something comes from, DATA
       has no verified source, and the reply names one anyway.
+    - ``out_of_world``: the reply points at websites, databases or other
+      real-world things the player did not bring up first.
     """
     if not _enabled or not response:
         return ''
@@ -531,6 +541,9 @@ def check_reply(response, prompt, label):
                 and _SOURCE_CLAIM.search(text)):
             _count(f'{policy.name}.ungrounded_source')
             return 'ungrounded_source'
+        if _OUT_OF_WORLD.search(text) and not _OUT_OF_WORLD.search(_player_text(current)):
+            _count(f'{policy.name}.out_of_world')
+            return 'out_of_world'
     except Exception:
         LOG.debug('surface reply check skipped for %s', label, exc_info=True)
     return ''

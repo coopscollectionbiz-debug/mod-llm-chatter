@@ -133,6 +133,35 @@ def test_word_form_self_state(reply, prompt, expected):
     assert surfaces.check_reply(reply, prompt, 'raid_battle_cry') == expected
 
 
+@pytest.mark.parametrize('reply', [
+    'not sure, maybe check a database or something?',
+    'just look it up on wowhead',
+    'google it lol',
+    'the wiki has a list',
+    'check the forums',
+])
+def test_out_of_world_references_rejected(reply):
+    """Style-rule eval: a General source question got "maybe check a database or something?"."""
+    for event in ('player_general_msg', 'bot_group_player_msg', 'guild_player_message'):
+        with asked('where does linen cloth drop', event):
+            assert surfaces.check_reply(reply, 'Reply to the player.', 'reactive_reply') == 'out_of_world'
+    assert surfaces.check_reply(reply, 'Pull now.', 'raid_battle_cry') == 'out_of_world'
+
+
+def test_out_of_world_allows_game_words_and_player_lead():
+    with asked('where does linen cloth drop'):
+        for reply in ('not sure, maybe ask around in trade', 'no idea, try asking a guard',
+                      'is he online?', 'check the auction house'):
+            assert surfaces.check_reply(reply, 'Reply to the player.', 'reactive_reply') == '', reply
+    # The player brought it up first; replying in kind is fine.
+    with asked('is wowhead right about this drop?'):
+        assert surfaces.check_reply('wowhead is usually right', 'Reply.', 'reactive_reply') == ''
+
+
+def test_source_rule_forbids_out_of_game_pointers():
+    assert 'websites' in surfaces.SOURCE_RULE and 'asking around' in surfaces.SOURCE_RULE
+
+
 def test_typographic_apostrophe_is_normalised():
     assert surfaces.check_reply('{"message": "i’m at half health"}', 'Pull now.', 'raid_battle_cry') \
         == 'invented_self_stat'

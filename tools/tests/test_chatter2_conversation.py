@@ -224,6 +224,18 @@ def test_low_mana_healer_reply_carries_power_claim():
     assert '"power":"mana"' in client.last_prompt() and '"power":"rage"' not in client.last_prompt()
 
 
+def test_low_mana_ready_reply_replaced_with_true_answer():
+    """Style-rule eval: "heals ready?" at 22% mana got "yeah, got some heals"."""
+    client = FakeClient('{"message": "yeah, got some heals"}')
+    result = run(client, 'heals ready?', live())
+    assert 'Your mana is low right now' in client.last_prompt()
+    assert result.stats['rejected'] == 'contradicts_low_power'
+    assert result.fallback and result.message in ('mana sec', 'Mana sec')
+    assert result.claims.startswith('power_low')
+    honest = run(FakeClient('{"message": "yeah, just need a sec to drink"}'), 'heals ready?', live())
+    assert honest.message == 'yeah, just need a sec to drink' and not honest.stats.get('rejected')
+
+
 def test_unrelated_reply_carries_no_live_claim():
     result = run(FakeClient('{"message": "yeah left side"}'), 'left or right?', live())
     assert result.message == 'yeah left side' and result.claims is None

@@ -160,6 +160,11 @@ def generate_reactive_reply(*, client, config, speaker, channel, asker, message,
             # Never send a live-state assertion the bot cannot back up.
             stats['rejected'] = rejected
             result.message = ''
+            if (rejected == 'contradicts_low_power' and allow_fallback
+                    and str(config.get('LLMChatter.Dialogue.FallbackEnable', '1')) == '1'):
+                # The true answer is known and short ("mana sec"); say that instead.
+                result.message = fallback_reply([e for e in used if e.kind == 'live_self'], profile)
+                result.fallback = bool(result.message)
     if result.message:
         result.claims = derive_claims(used, guid)
     stats['total_ms'] = int((time.monotonic() - started) * 1000)
