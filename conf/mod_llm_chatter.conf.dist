@@ -2726,6 +2726,25 @@ LLMChatter.Lifecycle.MaxReplyChain = 3
 LLMChatter.Lifecycle.MaxScopes = 4096
 
 #
+#   LLMChatter.Unslop.Enable [BRIDGE]
+#       Remove AI writing tells from bot chat, adapted from the "unslop"
+#       writing rules. Every queued line gets em/en dashes and curly quotes
+#       normalised, chatbot openers/closers ("Certainly!", "Let me know if")
+#       stripped and filler shortened; WoW links are never touched. Prompts
+#       get the same dash/quote normalisation plus a short chat-style rule.
+#       Inert when Surfaces are off or Dialogue.Pipeline = 1.
+#       Default: 1
+#
+#   LLMChatter.Unslop.RejectSoftTells [BRIDGE]
+#       Drop a line with this many AI-style words/phrases left after cleaning
+#       (delve, tapestry, testament, vibrant, "not just X, but Y", ...).
+#       Assistant self-reference ("as an AI", "how can I help") is always
+#       dropped. 0 = never drop for style words. Default: 2
+#
+LLMChatter.Unslop.Enable = 1
+LLMChatter.Unslop.RejectSoftTells = 2
+
+#
 #   LLMChatter.LLM.MinReplyBudgetSeconds [BRIDGE]
 #       Skip a reactive model call when less than this remains before the
 #       turn expires; the reply could not be delivered in time anyway.

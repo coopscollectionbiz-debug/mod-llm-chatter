@@ -305,3 +305,12 @@ The scorer was tightened after a first pass undercounted: it now catches numeric
 - **Replay with the final code.** Replaying run 2 through the final code sends **0 guessed sources and 0 invented stats.**
 - **Latency.** p50 861 ms, max 4,326 ms (one slow provider response).
 - **Trade-off.** Guarded turns become silence. A player asking a direct "where does X drop?" with no data now gets either an honest "not sure" or no reply.
+
+### Chat-line unslop (AI writing tells)
+
+- **Tests.** `tools/tests/test_chatter2_unslop.py` (27 tests): cleaning cases, untouched WoW links, rejection verdicts, switches, prompt normalisation, and the insert path. The full suite is **616 passed, 4 skipped**, 0 failed.
+- **Baseline, measured offline with no new paid requests:**
+  - 57 saved gpt-4o-mini replies: 0 tells after cleaning, 2 lines needing punctuation fixes (curly apostrophes), 0 rejected.
+  - 10 real logged replies from the local install's `llm_requests.jsonl`: 0 tells, 1 punctuation fix, 0 rejected.
+- **Not measured.** Whether the `CHAT STYLE` rule changes model output. That needs a paid run, which has not been done.
+- **New eval metrics.** `ai_tells` and `needs_unslop` are now part of `real_model_eval.py` scoring.

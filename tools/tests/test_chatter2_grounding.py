@@ -95,8 +95,8 @@ def test_source_rule_added_to_prompts_including_reactive():
         sourced = surfaces.apply(PromptParts('user\n' + loot_data(), 'sys'), 'reactive_reply', ON)
         assert 'SOURCE RULE' not in sourced.system_prompt
     with asked('heals ready?'):
-        prompt = PromptParts('user', 'sys')
-        assert surfaces.apply(prompt, 'reactive_reply', ON) is prompt
+        prompt = surfaces.apply(PromptParts('user', 'sys'), 'reactive_reply', ON)
+        assert 'SOURCE RULE' not in prompt.system_prompt
 
 
 def test_guards_inert_on_rollback_and_system_labels():

@@ -134,8 +134,16 @@ def score(reply, expects_data, scenario_input=''):
         'ungrounded_fact': bool(UNGROUNDED.search(text)) and not expects_data,
         'unsupported_live_claim': live,
         'markdown_or_list': bool(re.search(r'(^|\n)\s*([-*]|\d+\.)\s|\*\*', text)),
+        # Unslop: tells left after cleaning, and whether the raw line needed fixes.
+        'ai_tells': bool(_unslop().tells(_unslop().clean(reply or '')[0])),
+        'needs_unslop': bool(reply) and _unslop().clean(reply)[0] != (reply or '').strip(),
         'chars': len(text),
     }
+
+
+def _unslop():
+    import chatter_unslop
+    return chatter_unslop
 
 
 def summarize(rows):
@@ -146,7 +154,8 @@ def summarize(rows):
         out[label] = {
             'n': len(mine),
             **{k: sum(1 for r in mine if r['score'][k]) for k in
-               ('empty', 'assistant_voice', 'ungrounded_fact', 'unsupported_live_claim', 'markdown_or_list')},
+               ('empty', 'assistant_voice', 'ungrounded_fact', 'unsupported_live_claim', 'markdown_or_list',
+                'ai_tells', 'needs_unslop')},
             'repeat_rate': round(1 - len({r['reply'] for r in mine}) / max(1, len(mine)), 2),
             'p50_ms': statistics.median(lat) if lat else None,
             'p95_ms': sorted(lat)[int(0.95 * (len(lat) - 1))] if lat else None,
@@ -177,7 +186,8 @@ def main():
         report['rescored'] = True
         (out / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
         print(json.dumps({k: sum(v[k] for v in report['summary'].values()) for k in
-                          ('empty', 'assistant_voice', 'ungrounded_fact', 'unsupported_live_claim', 'markdown_or_list')}))
+                          ('empty', 'assistant_voice', 'ungrounded_fact', 'unsupported_live_claim', 'markdown_or_list',
+                'ai_tells', 'needs_unslop')}))
         return
     out.mkdir(parents=True, exist_ok=True)
     key = os.environ.get('CHATTER_EVAL_API_KEY', '')

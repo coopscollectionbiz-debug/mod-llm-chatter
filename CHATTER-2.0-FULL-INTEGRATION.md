@@ -135,9 +135,36 @@ Patch 1's scoped delivery calls `Channel::CanSpeak`. That member exists only in 
 
 Full numbers are in `CHATTER-2.0-TEST-RESULTS.md` (the "Full integration" sections). In brief:
 
-- **Unit tests.** 589 passed offline (593 with the disposable MySQL), 0 failed.
+- **Unit tests.** 616 passed offline, 0 failed.
 - **C++ policy tests.** Green on MSVC and on GCC 15.2 `-Werror`.
 - **Builds.** Windows staging and Linux/GCC (`source-next` copy) both exit 0.
 - **Real-client end-to-end runs.** A headless 3.3.5a client on an isolated realm passed 12/12 with a Human companion and 12/12 with a Worgen companion. The Patch 1 rollback on the migrated schema passed 6/6.
 - **Benchmarks.** The bridge engine handles 1.5k–4k simulated bots at about 60 µs per event and ≤ 0.6% of one core. A provider outage is capped at 20 requests per 120 s.
 - **Real-model evaluation.** 42 plus 15 gpt-4o-mini requests. Persona, format and DATA grounding are good. The guessed drop sources and invented health/mana it found are now blocked on every surface by `SOURCE_RULE` and `check_reply`. Replayed through the final code, the re-run sends 0 such lines.
+
+
+## 10. Chat-line unslop (AI writing tells)
+
+`tools/chatter_unslop.py` adapts the unslop writing rules to in-game chat, where a bot should read like a player typing rather than an assistant. Rules written for documents (headings, bold text, lists, UI copy) do not apply to chat lines, so the module does not use them.
+
+- **Line cleaning.** `insert_chat_message` cleans every queued line, so the fixes cover every surface.
+  - Em dashes, spaced en dashes and spaced hyphens used as dashes become commas.
+  - Curly quotes and the ellipsis character become plain ASCII.
+  - Chatbot openers and closers are stripped: "Certainly!", "Of course,", "Great question!", "Let me know if…", "Hope this helps".
+  - Filler is shortened: "in order to" becomes "to", and "it is worth noting that" is removed. "Utilize" becomes "use".
+  - WoW item and quest links are never modified, and a line is never cleaned down to nothing.
+- **Rejection.**
+  - Assistant self-reference ("as an AI", "how can I help", "you're absolutely right") always drops the line.
+  - Two or more remaining AI-style words or phrases (delve, tapestry, testament, vibrant, intricate, crucial, "serves as", "not just X, but Y", …) also drop it.
+  - If an opener is dropped, the rest of its conversation goes with it, so a conversation is never half-delivered.
+  - WoW vocabulary such as "realm" does not count as a tell.
+- **Prompts.** Outgoing prompts get the same dash and quote normalisation, so the model is not shown the punctuation it should avoid. The prompt templates contain about 200 em dashes. Every non-system surface, including the reactive ones, also gets a short `CHAT STYLE` rule.
+- **Switches.**
+  - `LLMChatter.Unslop.Enable` (default 1).
+  - `LLMChatter.Unslop.RejectSoftTells` (default 2; 0 never drops for style words).
+  - The filter is inert when `Surfaces.Enable=0` or `Dialogue.Pipeline=1`, so rollback stays exact.
+- **Measured baseline.** With the current model and prompts, the output was already clean:
+  - 57 gpt-4o-mini evaluation replies: 0 AI-vocabulary or assistant tells; 2 lines needed punctuation fixes (curly apostrophes).
+  - 10 real logged replies in `C:\Azerothcore-Install\logs\llm_requests.jsonl`: 0 tells; 1 curly apostrophe.
+
+  Today the module mostly normalises punctuation. Its main value is as a safety net if the model, the mode or the prompts change.

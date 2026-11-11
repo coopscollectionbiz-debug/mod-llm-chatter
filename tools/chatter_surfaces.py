@@ -234,6 +234,8 @@ def configure(config):
                 and str(config.get('LLMChatter.Dialogue.Pipeline', '2')).strip() != '1'
                 and str(config.get('LLMChatter.ChatterMode', 'normal')).strip().lower() == 'normal')
     chatter_lifecycle.configure(config)
+    import chatter_unslop
+    chatter_unslop.configure(config, _enabled)
     _stats.clear()
     return _enabled
 
@@ -374,6 +376,19 @@ def initiation_gate(kind):
                 _dispatch.reset(token)
         return wrapped
     return decorate
+
+
+def note_rejected_line(reason, sequence=0):
+    """A line was refused at insert (unslop). Count it; an opener ends the dispatch."""
+    _count(f'line.{reason}')
+    try:
+        from chatter_metrics import record_skip
+        record_skip(f'unslop.{reason}')
+    except Exception:
+        pass
+    current = _dispatch.get()
+    if current is not None and int(sequence or 0) == 0:
+        current.suppressed = True
 
 
 def admit_line(message, sequence=0, channel=''):
@@ -533,6 +548,20 @@ def apply(prompt, label, config, metadata=None):
         return prompt
 
 
+def _merge(prompt, user_add, system_add, parts_cls):
+    if hasattr(prompt, 'system_prompt'):
+        return parts_cls(prompt.user_prompt + user_add,
+                         (prompt.system_prompt + '\n' + '\n'.join(system_add)).strip())
+    return parts_cls(str(prompt) + user_add, '\n'.join(system_add))
+
+
+def _unslop_prompt(prompt, parts_cls):
+    from chatter_unslop import unslop_prompt
+    if hasattr(prompt, 'system_prompt'):
+        return parts_cls(unslop_prompt(prompt.user_prompt), unslop_prompt(prompt.system_prompt))
+    return unslop_prompt(str(prompt))
+
+
 def _apply(prompt, label, config, metadata):
     current = _dispatch.get()
     policy = surface_for(label, current.event_type if current else '')
@@ -547,12 +576,15 @@ def _apply(prompt, label, config, metadata):
     if source_question(_player_text(current)) and not has_source_data(str(prompt)):
         system_add.append(SOURCE_RULE)
         _count(f'{policy.name}.source_unknown')
+    import chatter_unslop
+    style = [chatter_unslop.STYLE_RULE] if chatter_unslop.enabled() else []
+    if style:
+        # Don't show the model the punctuation it should not produce.
+        prompt = _unslop_prompt(prompt, PromptParts)
     if policy.handled:
-        if not system_add:
+        if not system_add and not style:
             return prompt
-        if hasattr(prompt, 'system_prompt'):
-            return PromptParts(prompt.user_prompt, (prompt.system_prompt + '\n' + SOURCE_RULE).strip())
-        return PromptParts(str(prompt), SOURCE_RULE)
+        return _merge(prompt, '', system_add + style, PromptParts)
     if policy.rules:
         system_add.append(f'SURFACE ({policy.name}, heard by: {policy.channel}): {policy.rules}')
     evidence = _knowledge(policy, current, config)
@@ -568,13 +600,10 @@ def _apply(prompt, label, config, metadata):
     if current is not None:
         current.applied.append(policy.name)
     selection = _rss(policy, label, config, metadata)
+    system_add += style
     if not system_add and not user_add and not selection:
         return prompt
-    if hasattr(prompt, 'system_prompt'):
-        prompt = PromptParts(prompt.user_prompt + user_add,
-                             (prompt.system_prompt + '\n' + '\n'.join(system_add)).strip())
-    else:
-        prompt = PromptParts(str(prompt) + user_add, '\n'.join(system_add))
+    prompt = _merge(prompt, user_add, system_add, PromptParts)
     if selection:
         from chatter_rss import attach_context
         prompt = attach_context(prompt, selection, metadata)

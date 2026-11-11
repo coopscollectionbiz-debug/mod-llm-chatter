@@ -685,7 +685,14 @@ def insert_chat_message(
             # GroupChatter.Enable.
             owner_subsystem = 'other'
 
-    from chatter_surfaces import admit_line
+    from chatter_surfaces import admit_line, note_rejected_line
+    from chatter_unslop import process_line
+    message, slop_reason, _ = process_line(message)
+    if slop_reason:
+        # Reads like an assistant, not a player: silence instead. An opener
+        # that fails takes the rest of its conversation with it.
+        note_rejected_line(slop_reason, sequence)
+        return None
     if not admit_line(message, sequence, channel):
         # Repeats this scope's recent chatter; the whole dispatch stays
         # quiet (checked before any party slot is reserved).

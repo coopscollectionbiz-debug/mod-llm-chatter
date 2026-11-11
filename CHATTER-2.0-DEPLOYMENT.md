@@ -31,6 +31,7 @@ Merge the `CHATTER 2.0` keys of `conf/mod_llm_chatter.conf.dist` into the produc
 | `LLMChatter.Surfaces.Enable` | 1 | Shared engine for non-reactive surfaces. `0` keeps reactive 2.0 and leaves the others legacy |
 | `LLMChatter.Lifecycle.*` | defaults (45 / 20 / 40 / 3 / 4096) | Player quiet time, initiation gap, conversation window, reply-chain cap, scope bound |
 | `LLMChatter.PlayerChat.ConversationalWho` | 1 **only with** the Playerbots branch, otherwise 0 | Applies to world and bridge |
+| `LLMChatter.Unslop.Enable` / `Unslop.RejectSoftTells` | 1 / 2 | Removes AI writing tells from chat lines and drops assistant-voice lines. Watch the `skipped.unslop.*` metrics |
 | `LLMChatter.Knowledge.Enable` | 1 | Preferably use a SELECT-only user (`Knowledge.User` / `Password`) |
 | `LLMChatter.Context.LiveStateEnable` | 1 | |
 | `LLMChatter.Whisper.Enable` | **0, then 1 after the supervised session** | Applies to world and bridge |
@@ -54,7 +55,7 @@ Take these before deploying:
 
 ## 5. Compatibility checks before rollout
 
-1. **Test suite.** Run `python -m pytest tools/tests -q` on the target host. Expected: **589 passed, 4 skipped**, or 593 passed with a disposable MySQL on 3337.
+1. **Test suite.** Run `python -m pytest tools/tests -q` on the target host. Expected: **616 passed, 4 skipped** (the 4 run against a disposable MySQL on 3337).
 2. **Schema.** After the migration, confirm the `claim_json` column and the `bot_player_whisper` ENUM value exist.
 3. **Legacy dry run.** With `Dialogue.Pipeline=1` and `Whisper.Enable=0`, behaviour must match Patch 1.
 4. **Playerbots commands** (with the Playerbots branch):

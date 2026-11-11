@@ -81,9 +81,18 @@ def test_rollback_and_switch_make_engine_inert():
 
 
 def test_handled_and_system_surfaces_unchanged():
-    for label in ('reactive_reply', 'bot_player_whisper', 'general_player_msg', 'memory_generation', 'bot_tone'):
+    """System calls are untouched; handled reactive prompts gain only the chat-style rule."""
+    import chatter_unslop
+    for label in ('memory_generation', 'bot_tone'):
         prompt = PromptParts('user', 'system')
         assert surfaces.apply(prompt, label, ON) is prompt
+    for label in ('reactive_reply', 'bot_player_whisper', 'general_player_msg'):
+        result = surfaces.apply(PromptParts('user', 'system'), label, ON)
+        assert result.user_prompt == 'user'
+        assert result.system_prompt == 'system\n' + chatter_unslop.STYLE_RULE
+    surfaces.configure({**ON, 'LLMChatter.Unslop.Enable': '0'})
+    prompt = PromptParts('user', 'system')
+    assert surfaces.apply(prompt, 'reactive_reply', ON) is prompt
 
 
 def test_rules_appended_preserving_prompt_parts():
