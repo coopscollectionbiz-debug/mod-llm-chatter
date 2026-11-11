@@ -312,5 +312,18 @@ The scorer was tightened after a first pass undercounted: it now catches numeric
 - **Baseline, measured offline with no new paid requests:**
   - 57 saved gpt-4o-mini replies: 0 tells after cleaning, 2 lines needing punctuation fixes (curly apostrophes), 0 rejected.
   - 10 real logged replies from the local install's `llm_requests.jsonl`: 0 tells, 1 punctuation fix, 0 rejected.
-- **Not measured.** Whether the `CHAT STYLE` rule changes model output. That needs a paid run, which has not been done.
+- **Style-rule run (authorised, 14 gpt-4o-mini requests, all 14 scenarios once, `eval_out_run3`).** Prompts carried the `CHAT STYLE` rule and the normalised punctuation.
+
+  | Run | Replies | AI tells | Dashes | Curly punctuation | Avg chars |
+  |---|---|---|---|---|---|
+  | Run 1 (no style rule) | 42 | 0 | 0 | 0 | 45 |
+  | Run 2 (no style rule, guards) | 15 | 0 | 0 | 2 | 44 |
+  | Run 3 (style rule) | 14 | 0 | 0 | 1 | 43 |
+
+  - The rule made no measurable difference. The baseline already had no tells or dashes, so there was nothing for it to remove. Gpt-4o-mini still emitted one curly apostrophe; line cleaning fixes that at insert.
+  - One reply was discarded by the grounding guard (`reaction_combat`: "I'm at full mana", `invented_self_stat`), so the guard is still needed.
+  - Two weak replies, both outside unslop's scope:
+    - "heals ready?" with 22% mana got "yeah, got some heals", which skips the low-mana fact the prompt supplied.
+    - A General source question got "maybe check a database or something?", which is out of character.
+  - The rule is kept as a cheap guard for other models and roleplay mode, where tells are more likely.
 - **New eval metrics.** `ai_tells` and `needs_unslop` are now part of `real_model_eval.py` scoring.

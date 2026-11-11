@@ -168,3 +168,4 @@ Full numbers are in `CHATTER-2.0-TEST-RESULTS.md` (the "Full integration" sectio
   - 10 real logged replies in `C:\Azerothcore-Install\logs\llm_requests.jsonl`: 0 tells; 1 curly apostrophe.
 
   Today the module mostly normalises punctuation. Its main value is as a safety net if the model, the mode or the prompts change.
+- **Style-rule check.** An authorised 14-request run with the `CHAT STYLE` rule gave 0 tells, 0 dashes and 1 curly apostrophe. That matches the runs without the rule, so the rule has no measurable effect on gpt-4o-mini. See `CHATTER-2.0-TEST-RESULTS.md`.
