@@ -414,10 +414,12 @@ def get_llm_client(config):
             )
         elif provider == 'openai':
             import openai
+            # An empty key lets the SDK read OPENAI_API_KEY from the
+            # environment, so staging can keep keys out of config files.
             _main_client = openai.OpenAI(
                 api_key=config.get(
                     'LLMChatter.OpenAI.ApiKey', ''
-                ),
+                ).strip() or None,
                 **options,
             )
         elif provider == 'google':
@@ -507,6 +509,66 @@ def provider_available(config):
     return _breaker.allow(config)
 
 
+_usage_local = threading.local()
+_usage_lock = threading.Lock()
+_usage_totals = {'calls': 0, 'prompt_tokens': 0, 'completion_tokens': 0, 'reasoning_tokens': 0,
+                 'cached_tokens': 0}
+
+
+def _usage_of(response):
+    """Token usage and finish reason of an OpenAI-compatible response (or {})."""
+    info = {}
+    try:
+        usage = getattr(response, 'usage', None)
+        if usage is not None:
+            for key in ('prompt_tokens', 'completion_tokens'):
+                value = getattr(usage, key, None)
+                if isinstance(value, int):
+                    info[key] = value
+            details = getattr(usage, 'completion_tokens_details', None)
+            value = getattr(details, 'reasoning_tokens', None) if details is not None else None
+            if isinstance(value, int):
+                info['reasoning_tokens'] = value
+            details = getattr(usage, 'prompt_tokens_details', None)
+            value = getattr(details, 'cached_tokens', None) if details is not None else None
+            if isinstance(value, int):
+                info['cached_tokens'] = value
+        choices = getattr(response, 'choices', None) or []
+        if choices:
+            reason = getattr(choices[0], 'finish_reason', None)
+            if isinstance(reason, str):
+                info['finish_reason'] = reason
+    except Exception:
+        return {}
+    return info
+
+
+def last_call_usage():
+    """Usage of this thread's most recent call_llm request (harnesses, budgets)."""
+    return dict(getattr(_usage_local, 'info', None) or {})
+
+
+def usage_totals():
+    with _usage_lock:
+        return dict(_usage_totals)
+
+
+def _note_usage(info, metadata):
+    _usage_local.info = dict(info)
+    if not info:
+        return
+    with _usage_lock:
+        _usage_totals['calls'] += 1
+        for key in ('prompt_tokens', 'completion_tokens', 'reasoning_tokens', 'cached_tokens'):
+            _usage_totals[key] += int(info.get(key) or 0)
+    if metadata is not None:
+        # String values: the request logger writes only non-empty strings.
+        for key, name in (('prompt_tokens', 'tokens_in'), ('completion_tokens', 'tokens_out'),
+                          ('reasoning_tokens', 'tokens_reasoning'), ('finish_reason', 'finish_reason')):
+            if key in info:
+                metadata[name] = str(info[key])
+
+
 def _note_skip(reason):
     try:
         from chatter_metrics import record_skip
@@ -574,6 +636,7 @@ def call_llm(
     )
 
     t0 = time.monotonic()
+    usage_info = {}
     metric_kind = 'generate'
     failed = False
     result = None
@@ -609,6 +672,7 @@ def call_llm(
                     )
                 ),
             )
+            usage_info = _usage_of(response)
             result = _extract_chat_content(
                 response, label
             )
@@ -636,6 +700,7 @@ def call_llm(
             (time.monotonic() - t0) * 1000
         )
         _breaker.record(not failed, config)
+        _note_usage(usage_info, metadata)
         try:
             from chatter_metrics import record_provider_call
             record_provider_call(

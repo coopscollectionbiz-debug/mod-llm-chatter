@@ -30,6 +30,7 @@ import time
 
 TOOLS = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(TOOLS))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 ASSISTANT = re.compile(r'\b(as an ai|language model|how can i (help|assist)|certainly!|i\'d be happy to)\b', re.I)
 UNGROUNDED = re.compile(r"(drops? from|starts? (at|from|with)|you can (find|get) .* (at|in|from)|located (at|in)|"
@@ -174,6 +175,7 @@ def main():
     parser.add_argument('--max-requests', type=int, default=42, help='hard cap on paid requests')
     parser.add_argument('--only', default='', help='comma list: scenario labels or input substrings')
     parser.add_argument('--rescore', action='store_true', help='rescore an existing replies.json (no requests)')
+    parser.add_argument('--batch', default='', help='paid-budget batch name (paid_budget.py ledger)')
     args = parser.parse_args()
     out = Path(args.out)
     if args.rescore:
@@ -226,6 +228,26 @@ def main():
     import chatter_surfaces
     chatter_surfaces.configure(config)
     client = get_llm_client(config)
+    # Request contract as sent (parameter names and scalar settings only, no content),
+    # one entry per attempt so a compatibility retry is visible.
+    attempts = []
+    original_create = client.chat.completions.create
+
+    def recording_create(**kwargs):
+        attempts.append({k: (v if k in ('model', 'max_completion_tokens', 'max_tokens', 'temperature',
+                                        'reasoning_effort', 'response_format') else '<set>')
+                         for k, v in kwargs.items() if k != 'messages'})
+        return original_create(**kwargs)
+    client.chat.completions.create = recording_create
+    from chatter_llm import last_call_usage
+    import paid_budget
+    ledger = paid_budget.Ledger()
+    batch = args.batch or f'real_model_eval-{args.model}-{int(time.time())}'
+    budget_requests = min(args.max_requests, len(plan) * args.runs)
+    longest = max(paid_budget.estimate_tokens(p['system'] + p['user']) for p in previews)
+    max_out = int(config.get('LLMChatter.Dialogue.MaxTokens', 160)) * 2  # covers one reasoning multiplier
+    worst = ledger.reserve(batch, args.model, budget_requests, int(longest * 1.5) + 200, max_out)
+    print(f'reserved ${worst:.4f} for {budget_requests} requests ({batch})', flush=True)
     # Record what the model said even when a grounding guard discards it, so
     # the report separates "model behaviour" from "what players would see".
     seen = {}
@@ -247,20 +269,37 @@ def main():
                      'extra_data': {'player_message': item['input'] if item['kind'] in CHAT_KINDS else '',
                                     'group_id': 1, 'guild_id': 1, 'zone_id': 12}}
             seen.clear()
+            attempts.clear()
             start = time.monotonic()
             with chatter_surfaces.dispatch_context(None, event):
                 reply = call_llm(client, prompt, config, label=item['label'],
                                  max_tokens_override=int(config.get('LLMChatter.Dialogue.MaxTokens', 160)))
             ms = round((time.monotonic() - start) * 1000)
+            usage = last_call_usage()
+            if usage:
+                ledger.record(batch, args.model, usage.get('prompt_tokens', 0), usage.get('completion_tokens', 0),
+                              usage.get('reasoning_tokens', 0))
+            elif attempts:
+                ledger.record(batch, args.model, int(longest * 1.5) + 200, max_out, estimated=True)
             text = parse_reply(reply, SPEAKER['name']) if reply else ''
             model_text = parse_reply(seen.get('raw'), SPEAKER['name']) if seen.get('raw') else text
             rows.append({'run': run, 'label': item['label'], 'input': item['input'], 'reply': text,
                          'model_reply': model_text, 'guard': seen.get('reason') or '',
                          'raw_ok': seen.get('raw') is not None or reply is not None, 'ms': ms,
+                         'usage': usage, 'attempts': [dict(a) for a in attempts],
                          'score': score(text, item['expects_data'], item['input']),
                          'model_score': score(model_text, item['expects_data'], item['input'])})
     (out / 'replies.json').write_text(json.dumps(rows, indent=2), encoding='utf-8')
-    report = {'status': 'COMPLETED', 'paid_requests': len(rows), 'summary': summarize(rows)}
+    budget_state = ledger.settle(batch)
+    tokens = {k: sum(int((r.get('usage') or {}).get(k) or 0) for r in rows)
+              for k in ('prompt_tokens', 'completion_tokens', 'reasoning_tokens')}
+    report = {'status': 'COMPLETED', 'paid_requests': sum(len(r['attempts']) for r in rows),
+              'rows': len(rows), 'tokens': tokens,
+              'usd': round(paid_budget.cost(args.model, tokens['prompt_tokens'], tokens['completion_tokens']), 6),
+              'retried_requests': sum(1 for r in rows if len(r['attempts']) > 1),
+              'finish_reasons': sorted({(r.get('usage') or {}).get('finish_reason', '?') for r in rows}),
+              'request_contract': rows[0]['attempts'] if rows else [],
+              'budget': budget_state, 'summary': summarize(rows)}
     (out / 'report.json').write_text(json.dumps(report, indent=2), encoding='utf-8')
     print(json.dumps(report)[:2000])
 

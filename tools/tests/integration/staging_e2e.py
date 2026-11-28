@@ -144,10 +144,12 @@ class Stack:
 def db_rows(first_event):
     db = mysql.connector.connect(database='acore_characters', **DB)
     cur = db.cursor(dictionary=True, buffered=True)
-    cur.execute('SELECT id, event_type, status FROM llm_chatter_events WHERE id > %s ORDER BY id', (first_event,))
+    cur.execute('SELECT id, event_type, status, created_at, processed_at, expires_at FROM llm_chatter_events '
+                'WHERE id > %s ORDER BY id', (first_event,))
     events = cur.fetchall()
     cur.execute('SELECT id, event_id, bot_guid, channel, message, claim_json, delivered, drop_reason, '
-                'delivery_reason FROM llm_chatter_messages WHERE event_id > %s ORDER BY id', (first_event,))
+                'delivery_reason, deliver_at, delivered_at FROM llm_chatter_messages WHERE event_id > %s ORDER BY id',
+                (first_event,))
     messages = cur.fetchall()
     db.close()
     return events, messages
@@ -170,7 +172,23 @@ def main():
     parser.add_argument('--openai-model', default='',
                         help='route the bridge through the OpenAI provider path (e.g. gpt-6-luna) to the fake '
                              'provider via OPENAI_BASE_URL; no real endpoint or key is used')
+    parser.add_argument('--real-provider', action='store_true',
+                        help='with --openai-model: forward to the real OpenAI endpoint through the loopback '
+                             'metering proxy (paid; key from OPENAI_API_KEY only; rollback leg skipped)')
+    parser.add_argument('--max-requests', type=int, default=120, help='metering proxy hard cap (real provider)')
+    parser.add_argument('--batch', default='', help='paid-budget batch name')
     args = parser.parse_args()
+    real = bool(args.real_provider and args.openai_model)
+    if args.real_provider and not (args.openai_model and os.environ.get('OPENAI_API_KEY')):
+        sys.exit('--real-provider needs --openai-model and OPENAI_API_KEY in the environment')
+    ledger = batch = None
+    meter_offset = 0
+    if real:
+        import paid_budget
+        ledger = paid_budget.Ledger()
+        batch = args.batch or f'staging_e2e-{args.openai_model}-{int(time.time())}'
+        worst = ledger.reserve(batch, args.openai_model, args.max_requests, 6000, 400)
+        print(f'reserved ${worst:.4f} for up to {args.max_requests} requests ({batch})', flush=True)
     global BOT
     if args.bot:
         guid, name = args.bot.split(':', 1)
@@ -184,7 +202,14 @@ def main():
     client = None
     try:
         if not args.skip_start:
-            stack.start('provider', [sys.executable, str(TOOLS / 'tests' / 'fake_chat_provider.py')], str(TOOLS))
+            if real:
+                provider_log = stack.logs / 'provider.log'
+                meter_offset = provider_log.stat().st_size if provider_log.exists() else 0
+                stack.start('provider', [sys.executable, '-u', str(TOOLS / 'tests' / 'metering_proxy.py'),
+                                         '--max-requests', str(args.max_requests)], str(TOOLS))
+            else:
+                stack.start('provider', [sys.executable, str(TOOLS / 'tests' / 'fake_chat_provider.py')],
+                            str(TOOLS))
             stack.start('authserver', [str(stack.bin / 'authserver.exe'), '-c', 'configs/authserver.conf'],
                         str(stack.bin))
             stack.start('worldserver', [str(stack.bin / 'worldserver.exe'), '-c', 'configs/worldserver.conf'],
@@ -199,13 +224,15 @@ def main():
             derived = stage / 'state' / 'bridge_openai.conf'
             overrides = ['', '# staging_e2e --openai-model overrides', 'LLMChatter.Provider = openai',
                          f'LLMChatter.Model = {args.openai_model}',
-                         'LLMChatter.OpenAI.ApiKey = staging-fixture-not-a-key',
+                         # Real provider: empty here, the key comes from OPENAI_API_KEY.
+                         'LLMChatter.OpenAI.ApiKey =' if real else 'LLMChatter.OpenAI.ApiKey = staging-fixture-not-a-key',
                          'LLMChatter.OpenAI.ReasoningEffort =', '']
             derived.write_text(main_conf.read_text(encoding='utf-8') + '\n'.join(overrides),
                                encoding='utf-8')
             main_conf = derived
         results['provider_path'] = {'pass': True, 'provider': 'openai' if args.openai_model else 'ollama-fixture',
-                                    'model': args.openai_model or 'staging-fixture'}
+                                    'model': args.openai_model or 'staging-fixture',
+                                    'endpoint': 'real (metering proxy)' if real else 'fake provider'}
         stack.bridge(main_conf)
 
         key, address, realm_id = wow.authenticate('127.0.0.1', 3725, username, password)
@@ -251,12 +278,14 @@ def main():
             turn('rollback_who_command', wow.CHAT_PARTY, 'who', from_bot('whisper', 'playing with'), timeout=15)
             turn('rollback_follow_command', wow.CHAT_PARTY, 'follow', None, negative=from_bot('party'), quiet=10)
             raise StopIteration
-        turn('whisper_reply', wow.CHAT_WHISPER, 'stagehello you around?', from_bot('whisper', 'whats up'),
+        def said(kind, fixture):
+            return from_bot(kind) if real else from_bot(kind, fixture)
+        turn('whisper_reply', wow.CHAT_WHISPER, 'stagehello you around?', said('whisper', 'whats up'),
              target=BOT[1])
-        turn('party_reply', wow.CHAT_PARTY, 'stagehello anyone around?', from_bot('party', 'whats up'))
+        turn('party_reply', wow.CHAT_PARTY, 'stagehello anyone around?', said('party', 'whats up'))
         turn('at_name_conversation', wow.CHAT_PARTY, f'@{BOT[1]} stagehello how goes?',
-             from_bot('party', 'whats up'))
-        turn('who_conversational', wow.CHAT_PARTY, 'who starts this quest?', from_bot('party', 'board'),
+             said('party', 'whats up'), gap=14 if real else 0)
+        turn('who_conversational', wow.CHAT_PARTY, 'who starts this quest?', said('party', 'board'),
              negative=from_bot('whisper', 'playing with'), gap=14)
         turn('who_command', wow.CHAT_PARTY, 'who', from_bot('whisper', 'playing with'), timeout=15)
         # Readiness claim: the warrior has no low-mana evidence, so "mana sec" must never be sent.
@@ -267,6 +296,13 @@ def main():
         # in the speaker's zone (sessions + sRandomPlayerbotMgr), never account
         # companions, and random-bot autologin is off on this disposable realm.
 
+        if real:
+            # Extra real-model turns: a direct question, and a quiet unaddressed acknowledgment.
+            turn('party_question', wow.CHAT_PARTY, f'@{BOT[1]} what level are you now?', from_bot('party'), gap=14)
+            turn('party_ack_quiet', wow.CHAT_PARTY, 'ok', None, negative=from_bot('party'), quiet=20, gap=14)
+            turn('whisper_followup', wow.CHAT_WHISPER, 'what are you up to after this?', from_bot('whisper'),
+                 target=BOT[1], gap=6)
+            raise StopIteration  # the rollback legs use the fixture provider, already verified
         # Rollback rehearsal: bridge-only legacy pipeline, same worldserver.
         stack.bridge(stage / 'state' / 'bridge_pipeline1.conf')
         turn('rollback_whisper', wow.CHAT_WHISPER, 'stagehello still there?', from_bot('whisper'), target=BOT[1])
@@ -292,7 +328,21 @@ def main():
             stack.stop_all()
         else:
             stack.stop('bridge')
-    report = {'results': results, 'events': events, 'messages': messages}
+    meter = []
+    if real:
+        with open(stack.logs / 'provider.log', 'rb') as handle:
+            handle.seek(meter_offset)
+            provider_lines = handle.read().decode('utf-8', 'replace').splitlines()
+        for line in provider_lines:
+            if line.startswith('meter '):
+                meter.append(json.loads(line[6:]))
+        meter = [m for m in meter if m.get('ts')]
+        for m in meter:
+            if m.get('status') == 200:
+                ledger.record(batch, args.openai_model, m.get('prompt_tokens') or 0, m.get('completion_tokens') or 0,
+                              m.get('reasoning_tokens') or 0)
+        results['budget'] = {'pass': True, 'requests': len(meter), **ledger.settle(batch)}
+    report = {'results': results, 'events': events, 'messages': messages, 'meter': meter}
     out = stack.logs / 'e2e_result.json'
     out.write_text(json.dumps(report, indent=2, default=str), encoding='utf-8')
     for name, r in results.items():

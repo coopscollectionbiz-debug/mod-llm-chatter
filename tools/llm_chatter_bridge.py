@@ -19,6 +19,7 @@ This script:
 import argparse
 import json
 import logging
+import os
 import sys
 import threading
 import time
@@ -1357,9 +1358,11 @@ def main():
             api_key="ollama"
         )
     elif provider == 'openai':
+        # Empty in config: fall back to OPENAI_API_KEY (staging keeps keys
+        # out of config files); the client in chatter_llm does the same.
         api_key = config.get(
             'LLMChatter.OpenAI.ApiKey', ''
-        )
+        ).strip() or os.environ.get('OPENAI_API_KEY', '')
         if not api_key:
             sys.exit(1)
         client = openai.OpenAI(api_key=api_key)
