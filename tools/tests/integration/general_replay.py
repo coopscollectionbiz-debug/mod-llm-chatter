@@ -74,6 +74,11 @@ class Run:
             self.meter = Meter(self.client, paid_budget.Ledger(), args.batch, args.model, args.max_requests)
         import chatter_surfaces
         chatter_surfaces.configure(self.config)
+        if os.environ.get('REPLAY_PERSONALITY_STORE'):
+            # Configured as in the bridge: willing_to_speak applies talkativeness/initiation.
+            import tempfile
+            import chatter_personality
+            chatter_personality.configure({'LLMChatter.Personality.Path': str(Path(tempfile.mkdtemp()) / 'p.sqlite3')})
 
     # -- helpers ---------------------------------------------------------------
     def bot(self, name):
@@ -166,8 +171,11 @@ class Run:
             return
         speaker = primary['bot1_name']
         bot = self.bot(speaker)
+        import inspect
+        question_counts = "or '?' in player_message" in inspect.getsource(gen.process_general_player_msg_event)
         if not gen.willing_to_speak(speaker, bot['guid'], mode,
-                                    directly_addressed=speaker.casefold() in probe['text'].casefold()):
+                                    directly_addressed=(speaker.casefold() in probe['text'].casefold()
+                                                        or (question_counts and '?' in probe['text']))):
             outcome['suppressed'].append({'stage': 'decision', 'reason': 'unwilling'})
             return
         if not should_reply_to_optional_casual(self.config, {'brief_casual': primary['brief_casual'],

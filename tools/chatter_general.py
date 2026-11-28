@@ -821,9 +821,13 @@ def process_general_player_msg_event(
         bot1_guid = primary['bot1_guid']
         bot1_idx = primary['bot1_idx']
         bot1_name = primary['bot1_name']
+        # A player's question is addressed to whoever answers it: the
+        # optional-chatter initiation odds (about 27% for an average bot)
+        # silently dropped most General questions after the addressee call.
         if not willing_to_speak(
                 bot1_name, bot1_guid, mode,
-                directly_addressed=bot1_name.casefold() in player_message.casefold()):
+                directly_addressed=(bot1_name.casefold() in player_message.casefold()
+                                    or '?' in player_message)):
             mark_event(db, event_id, 'skipped')
             return False
         bot1_race = primary['bot1_race']

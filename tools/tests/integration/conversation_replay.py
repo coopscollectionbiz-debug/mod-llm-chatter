@@ -127,6 +127,11 @@ class Replay:
             self.meter = Meter(self.client, ledger, args.batch, args.model, args.max_requests)
         import chatter_surfaces
         chatter_surfaces.configure(self.config)
+        if os.environ.get('REPLAY_PERSONALITY_STORE'):
+            # Configured as in the bridge: willing_to_speak applies talkativeness/initiation.
+            import tempfile
+            import chatter_personality
+            chatter_personality.configure({'LLMChatter.Personality.Path': str(Path(tempfile.mkdtemp()) / 'p.sqlite3')})
 
     # -- helpers -------------------------------------------------------
     def bot(self, name):

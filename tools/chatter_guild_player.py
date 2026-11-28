@@ -1377,7 +1377,9 @@ def process_guild_player_message_event(
         responder for responder in responders
         if willing_to_speak(
             responder['name'], responder['guid'], get_chatter_mode(config),
-            directly_addressed=bool(addressed.get('bot') == responder['name'] or multi_addressed),
+            # A question to the guild is addressed to whoever answers it.
+            directly_addressed=bool(addressed.get('bot') == responder['name'] or multi_addressed
+                                    or '?' in player_message),
         )
     ]
     if not responders:

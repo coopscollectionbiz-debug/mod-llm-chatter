@@ -155,3 +155,19 @@ def test_promotional_and_gold_selling_items_are_never_topics():
         assert not rss.relevant(replace(base, title=title))
     assert rss.relevant(replace(base, title='World of Warcraft patch adds a new raid tier'))
     assert rss.relevant(replace(base, title='Video game voice actors reach agreement'))
+
+
+def test_a_players_question_is_not_optional_chatter_for_the_answering_bot():
+    """General and guild questions use the addressed odds, not the initiation odds."""
+    import random
+    import chatter_personality as cp
+    profile = {'talkativeness': 50, 'initiation': 50, 'guid': 1}
+    random.seed(3)
+    optional = sum(cp.should_speak(profile) for _ in range(2000)) / 2000
+    addressed = sum(cp.should_speak(profile, directly_addressed=True) for _ in range(2000)) / 2000
+    assert optional < 0.35 and addressed > 0.75  # why the flag matters
+    general = (TOOLS / 'chatter_general.py').read_text(encoding='utf-8')
+    body = general[general.index('def process_general_player_msg_event'):]
+    assert "or '?' in player_message)):" in body[:body.index('bot1_race = primary')]
+    guild = (TOOLS / 'chatter_guild_player.py').read_text(encoding='utf-8')
+    assert "or '?' in player_message)," in guild
