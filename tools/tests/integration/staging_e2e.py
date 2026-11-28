@@ -167,6 +167,9 @@ def main():
     parser.add_argument('--mode', choices=('candidate', 'rollback'), default='candidate',
                         help='rollback: Patch 1 worldserver + Patch 1 bridge on the migrated 2.0 schema')
     parser.add_argument('--bot', default='', help='guid:name of an account bot (default Worgentest)')
+    parser.add_argument('--openai-model', default='',
+                        help='route the bridge through the OpenAI provider path (e.g. gpt-6-luna) to the fake '
+                             'provider via OPENAI_BASE_URL; no real endpoint or key is used')
     args = parser.parse_args()
     global BOT
     if args.bot:
@@ -189,7 +192,21 @@ def main():
             assert wait_port(3725, 60), 'authserver did not listen'
             assert wait_port(8097, 900), 'worldserver did not listen'
             time.sleep(10)
-        stack.bridge(stack.bin / 'configs' / 'modules' / 'mod_llm_chatter.conf')
+        main_conf = stack.bin / 'configs' / 'modules' / 'mod_llm_chatter.conf'
+        if args.openai_model:
+            # Same request path as production's OpenAI provider, answered locally.
+            os.environ['OPENAI_BASE_URL'] = 'http://127.0.0.1:11479/v1'
+            derived = stage / 'state' / 'bridge_openai.conf'
+            overrides = ['', '# staging_e2e --openai-model overrides', 'LLMChatter.Provider = openai',
+                         f'LLMChatter.Model = {args.openai_model}',
+                         'LLMChatter.OpenAI.ApiKey = staging-fixture-not-a-key',
+                         'LLMChatter.OpenAI.ReasoningEffort =', '']
+            derived.write_text(main_conf.read_text(encoding='utf-8') + '\n'.join(overrides),
+                               encoding='utf-8')
+            main_conf = derived
+        results['provider_path'] = {'pass': True, 'provider': 'openai' if args.openai_model else 'ollama-fixture',
+                                    'model': args.openai_model or 'staging-fixture'}
+        stack.bridge(main_conf)
 
         key, address, realm_id = wow.authenticate('127.0.0.1', 3725, username, password)
         host, port = address.split(':')
@@ -256,7 +273,7 @@ def main():
         turn('rollback_party', wow.CHAT_PARTY, 'stagehello still here?', from_bot('party'), gap=14)
         turn('rollback_who_command', wow.CHAT_PARTY, 'who', from_bot('whisper', 'playing with'), timeout=15)
         # Back to the candidate pipeline.
-        stack.bridge(stack.bin / 'configs' / 'modules' / 'mod_llm_chatter.conf')
+        stack.bridge(main_conf)
         turn('pipeline2_restored', wow.CHAT_WHISPER, 'stagehello back again?', from_bot('whisper', 'whats up'),
              target=BOT[1])
     except StopIteration:

@@ -29,6 +29,22 @@ class FixtureHandler(BaseHTTPRequestHandler):
             self.send_json(400, {"error": "invalid fixture request"})
             return
         request = json.loads(self.rfile.read(length))
+        model = str(request.get("model", ""))
+        # Contract summary only (never prompt bodies): what the bridge sent.
+        print("contract", json.dumps({
+            "model": model,
+            "token_field": "max_completion_tokens" if "max_completion_tokens" in request
+            else "max_tokens" if "max_tokens" in request else "-",
+            "reasoning_effort": request.get("reasoning_effort", "-"),
+            "temperature": "temperature" in request,
+            "roles": [m.get("role") for m in request.get("messages", [])],
+        }), flush=True)
+        if model.startswith("gpt-6") and "max_tokens" in request:
+            # Modern OpenAI reasoning models reject the legacy field.
+            self.send_json(400, {"error": {"message": "Unsupported parameter: 'max_tokens'",
+                                           "type": "invalid_request_error", "param": "max_tokens",
+                                           "code": "unsupported_parameter"}})
+            return
         text = " ".join(str(message.get("content", "")) for message in request["messages"]).casefold()
         # Prompts quote earlier turns, so the fixture keys off the keyword that
         # appears LAST (the current turn), not the first one in the transcript.
@@ -47,7 +63,7 @@ class FixtureHandler(BaseHTTPRequestHandler):
         print(label, surface, flush=True)
         self.send_json(200, {
             "id": "chatcmpl-staging", "object": "chat.completion",
-            "created": int(time.time()), "model": "staging-fixture",
+            "created": int(time.time()), "model": model or "staging-fixture",
             "choices": [{"index": 0, "finish_reason": "stop", "message": {
                 "role": "assistant", "content": json.dumps({"message": line}),
             }}],
