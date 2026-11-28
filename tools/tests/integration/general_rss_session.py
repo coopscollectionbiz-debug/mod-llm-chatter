@@ -92,11 +92,12 @@ def main():
                               'LLMChatter.GeneralChat.ReactionChance': '40',
                               'LLMChatter.GeneralChat.QuestionChance': '100',
                               'LLMChatter.GeneralChannel.HumanQuietSeconds': '60',
-                              'LLMChatter.CapitalTemplateChance': '0'})
+                              'LLMChatter.CapitalTemplateChance': '0',
+                              'LLMChatter.CityConversationChance': '0'})
         scenario = logs / 'rss_scenario.json'
         scenario.write_text(json.dumps({'feeds': {
             FEED_PATH: {'title': 'Realm News', 'items': [STORY]},
-            '/tech.xml': {'title': 'Tech Wire', 'items': [{'title': 'New laptop chips promise better gaming battery life',
+            '/tech.xml': {'title': 'Tech Wire', 'items': [{'title': 'New computer processors promise better gaming battery life',
                                                            'summary': 'Benchmarks show longer sustained performance.',
                                                            'source': 'Tech Wire', 'link': 'https://tech.example.org/chips',
                                                            'age_hours': 3}]},

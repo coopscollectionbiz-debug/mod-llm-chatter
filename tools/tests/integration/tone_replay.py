@@ -42,6 +42,7 @@ def main():
     parser.add_argument('--out', required=True)
     parser.add_argument('--max-requests', type=int, default=150)
     parser.add_argument('--only', default='')
+    parser.add_argument('--fixture', default='')
     args = parser.parse_args()
     sys.path.insert(0, str(Path(args.tools).resolve()))
     sys.path.append(str(HERE))
@@ -51,7 +52,7 @@ def main():
     import openai
     import paid_budget
     from conversation_replay import Meter
-    data = json.loads(FIXTURE.read_text(encoding='utf-8'))
+    data = json.loads((Path(args.fixture) if args.fixture else FIXTURE).read_text(encoding='utf-8'))
     speakers = data['speakers']
     key = os.environ['OPENAI_API_KEY']
     config = {'LLMChatter.Provider': 'openai', 'LLMChatter.Model': args.model, 'LLMChatter.OpenAI.ApiKey': key,
@@ -87,7 +88,7 @@ def main():
                                action=parsed.get('action')) or ''
 
     traits = ['steady', 'plainspoken', 'dry']  # replaced by the profile adapter in normal mode
-    windows = [w for w in data['windows'] if (args.split == 'all' or w['split'] == args.split)
+    windows = [w for w in data['windows'] if (args.split == 'all' or w['split'] == args.split or args.fixture)
                and (not args.only or w['id'] in args.only.split(','))]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)

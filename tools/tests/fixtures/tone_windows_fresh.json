@@ -1,0 +1,73 @@
+{
+ "version": "tone_windows_fresh_claims",
+ "frozen": "2026-11-28",
+ "note": "Fresh mistaken claims, written after the confirmation fix and never used for tuning.",
+ "speakers": {
+  "Lumi": {
+   "guid": 910001,
+   "class": "Priest",
+   "race": "Human",
+   "level": 30,
+   "gender": "female",
+   "role": "healer",
+   "archetype": "sociable"
+  },
+  "Krag": {
+   "guid": 910003,
+   "class": "Warrior",
+   "race": "Dwarf",
+   "level": 30,
+   "gender": "male",
+   "role": "tank",
+   "archetype": "sarcastic"
+  },
+  "Vessa": {
+   "guid": 910006,
+   "class": "Mage",
+   "race": "Gnome",
+   "level": 30,
+   "gender": "female",
+   "role": "dps",
+   "archetype": "serious"
+  },
+  "Orm": {
+   "guid": 910023,
+   "class": "Rogue",
+   "race": "Dwarf",
+   "level": 31,
+   "gender": "male",
+   "role": "dps",
+   "archetype": "independent"
+  }
+ },
+ "windows": [
+  {
+   "id": "fresh_wool",
+   "split": "fresh",
+   "kind": "party_reply",
+   "asker": "Tamsin",
+   "text": "wool cloth drops from sheep and wolves right?",
+   "speakers": [
+    "Lumi",
+    "Orm"
+   ],
+   "earned": false,
+   "correction": true,
+   "fact": "Wool cloth drops from humanoids, not sheep or wolves."
+  },
+  {
+   "id": "fresh_demons",
+   "split": "fresh",
+   "kind": "party_reply",
+   "asker": "Tamsin",
+   "text": "hunters can tame demons too right?",
+   "speakers": [
+    "Krag",
+    "Vessa"
+   ],
+   "earned": false,
+   "correction": true,
+   "fact": "Hunters cannot tame demons; warlocks summon them."
+  }
+ ]
+}
