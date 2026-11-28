@@ -95,6 +95,11 @@ def voice_line(profile):
     return f"Voice: {', '.join(habits)}; {failure}; {success}; {praise}; {agreeing}; {helping}."
 
 
+# "...right?", "isn't it?", "correct?": the player wants a fact confirmed.
+CONFIRMATION = re.compile(r"\b(?:right|correct|isn'?t (?:it|he|she|that)|aren'?t they|don'?t they|"
+                          r"doesn'?t it|yeah)\s*\?+\s*$", re.IGNORECASE)
+
+
 def pick_length(message, intents=()):
     text = (message or '').strip()
     if len(text) <= 12 and not intents:
@@ -139,6 +144,12 @@ def build_reply_prompt(*, speaker, profile_line, profile, channel, audience_note
     if extra_note:
         lines.append(extra_note)
     lines.append(f'{asker} just said: ' + json.dumps(message, ensure_ascii=False))
+    if CONFIRMATION.search(message or ''):
+        # Held-out tone windows: "linen drops from wolves and boars right?" got
+        # "yeah, that's right" from both models. A confirmation request is not
+        # an invitation to agree.
+        lines.append(f'{asker} wants you to confirm something. Do not agree just to be agreeable: say so if '
+                     'it is wrong, say you are not sure if you do not know, and skip praise either way.')
     lines.append('Reply as yourself only if a real player in your position would. ' + LENGTH[
         pick_length(message, intents)])
     system = (build_player_chat_guidance(mode, 'party' if channel == 'whisper' else channel) + '\n'

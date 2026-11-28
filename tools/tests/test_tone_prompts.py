@@ -81,3 +81,27 @@ def test_combat_callouts_and_replies_keep_their_own_rules():
 def test_upbeat_creative_twists_are_gone():
     for twist in ('Agree with something nobody said', 'Give unsolicited advice', 'Find an absurd silver lining'):
         assert twist not in CREATIVE_TWISTS
+
+
+def test_confirmation_requests_are_not_invitations_to_agree():
+    from chatter_dialogue import CONFIRMATION, build_reply_prompt
+    for text in ('linen cloth drops from wolves and boars right?', "vancleef is the first boss isn't he?",
+                 'that is correct?'):
+        assert CONFIRMATION.search(text), text
+    for text in ('pull after i drink?', 'heals ready?', 'alright?', 'where is the vendor?'):
+        assert not CONFIRMATION.search(text), text
+    speaker = {'guid': 910023, 'name': 'Orm', 'class': 'Rogue', 'race': 'Dwarf', 'level': 31, 'gender': 'male'}
+    prompt, _ = build_reply_prompt(speaker=speaker, profile_line='', profile={}, channel='party', audience_note='',
+                                   asker='Tamsin', message='linen drops from wolves right?')
+    assert 'Do not agree just to be agreeable' in str(prompt.user_prompt)
+    prompt, _ = build_reply_prompt(speaker=speaker, profile_line='', profile={}, channel='party', audience_note='',
+                                   asker='Tamsin', message='pull after i drink?')
+    assert 'Do not agree just to be agreeable' not in str(prompt.user_prompt)
+
+
+def test_voice_line_covers_others_wins_and_agreement():
+    from chatter_dialogue import voice_line
+    terse = voice_line({'friendliness': 20, 'agreeableness': 30, 'patience': 50, 'sarcasm': 30})
+    assert 'rarely compliments anyone' in terse and 'says so when it disagrees' in terse
+    warm = voice_line({'friendliness': 80, 'agreeableness': 70})
+    assert 'warm when something earns it' in warm
