@@ -123,3 +123,23 @@ def test_a_story_is_promoted_once_while_fresh(tmp_path, offline):
 
 def test_rss_rules_credit_the_source_like_a_player():
     assert 'never say "the feed"' in rss.RULES and 'do not copy the title word for word' in rss.RULES
+
+
+def test_anyone_question_gets_one_answer_and_two_named_bots_may_both_reply(monkeypatch):
+    import chatter_general as gen
+    monkeypatch.setattr(gen, 'find_addressed_bot', lambda *a, **k: {
+        'bot': None, 'multi_addressed': True, 'brief_casual': False, 'reply_optional': False})
+    monkeypatch.setattr(gen, '_get_bot_info', lambda db, guid: {'name': 'Myrra', 'class': 3, 'race': 4,
+                                                                 'level': 30, 'gender': 1})
+    config = {'LLMChatter.GeneralChat.ConversationChance': '100'}
+    anyone = gen._select_primary_bot(None, None, config, [1, 2], ['Myrra', 'Doghan'], 'Jessa',
+                                     'anyone know if the defias in the mines drop anything good?', 'normal')
+    assert anyone['is_conversation'] is False
+    both = gen._select_primary_bot(None, None, config, [1, 2], ['Myrra', 'Doghan'], 'Jessa',
+                                   'myrra doghan which of you has the mine quest?', 'normal')
+    assert both['is_conversation'] is True
+
+
+def test_rss_rules_quote_no_example_phrase():
+    # A quoted example ("saw on Realm News that...") opened 3/3 sampled lines.
+    assert 'saw on' not in rss.RULES.casefold()
