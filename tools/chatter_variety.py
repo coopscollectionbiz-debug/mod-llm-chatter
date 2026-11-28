@@ -24,7 +24,9 @@ _lock = threading.Lock()
 STOCK = {
     'greeting': ("lets just get this done", "lets get this over with", "lets just get this over with",
                  "lets get this done", "lets see what trouble we can find", "lets get this party started",
-                 "ready to go whenever you are", "i was getting bored"),
+                 "ready to go whenever you are", "i was getting bored",
+                 # gpt-6-luna's stock greetings on the replay (5/9 raid lines).
+                 "ready when you are", "ready whenever you are", "sorting my bags"),
     'welcome': ("lets see what kind of trouble we can find", "looks like we got some fresh faces",
                 "welcome aboard", "glad to have you", "the gangs all here", "more company"),
     'farewell': ("catch you all later", "gg all catch ya later", "gg all catch you later",

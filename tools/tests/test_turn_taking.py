@@ -159,3 +159,46 @@ def test_death_prompt_does_not_force_naming_or_questions():
 def test_social_rule_discourages_agreement_openers():
     import chatter_surfaces
     assert 'do not open a reply by agreeing' in chatter_surfaces._SOCIAL
+
+
+# -- Party gate: a reply the player is waiting for never queues long ---------
+
+class _PacingDB:
+    def __init__(self, now_ts, next_ts):
+        self.row = {'now_ts': now_ts, 'next_ts': next_ts}
+        self.updates = []
+
+    def cursor(self, dictionary=False):
+        db = self
+
+        class Cursor:
+            def execute(self, sql, params=None):
+                if 'UPDATE llm_party_chat_pacing' in sql:
+                    db.updates.append(params)
+
+            def fetchone(self):
+                return db.row
+
+            def close(self):
+                pass
+        return Cursor()
+
+    def commit(self):
+        pass
+
+    def rollback(self):
+        pass
+
+
+def test_responsive_reply_waits_at_most_two_seconds_for_bot_chatter():
+    from chatter_party_gate import reserve_party_slot
+    cfg = {'LLMChatter.PartyGate.Enable': '1'}
+    # A nearby-object comment booked the party until 12 s from now.
+    db = _PacingDB(now_ts=1000.0, next_ts=1012.0)
+    assert reserve_party_slot(db, cfg, 7, 3.0, 'responsive', 'bot_group_player_msg') == 5  # 3 s typing + 2 s cap
+    # Filler still waits for the slot (bounded by MaxFillerDelaySeconds).
+    db = _PacingDB(now_ts=1000.0, next_ts=1012.0)
+    assert reserve_party_slot(db, cfg, 7, 3.0, 'filler', 'group_idle') == 12
+    # Free party: the reply goes at its own delay.
+    db = _PacingDB(now_ts=1000.0, next_ts=990.0)
+    assert reserve_party_slot(db, cfg, 7, 3.0, 'responsive', 'bot_group_player_msg') == 3

@@ -290,6 +290,18 @@ def reserve_party_slot(
             scheduled_at = max(requested_at, next_ts)
 
         max_delay = None
+        if policy == POLICY_RESPONSIVE:
+            # A reply a player is waiting for never queues long behind
+            # bot chatter: it expires 12 s after the player spoke, and
+            # staging lost one that waited 14 s for a slot a nearby-
+            # object comment had booked.
+            max_delay = _int_config(
+                config,
+                'LLMChatter.PartyGate.MaxResponsiveWaitSeconds',
+                2,
+                maximum=30,
+            )
+            scheduled_at = min(scheduled_at, requested_at + max_delay)
         if policy == POLICY_FILLER:
             max_delay = _int_config(
                 config,
