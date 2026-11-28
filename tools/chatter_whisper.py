@@ -127,8 +127,9 @@ def process_bot_player_whisper_event(db, client, config, event):
                 trace(outcome='silent_reply', **fields)
                 _mark_event(db, event_id, 'skipped')
                 return False
-            delay = calculate_dynamic_delay(len(result.message), config,
-                                            prev_message_length=len(message), responsive=True)
+            from chatter_reply import reactive_delay, remaining_seconds
+            delay = reactive_delay(result.message, config, prev_message_length=len(message),
+                                   remaining=remaining_seconds(result))
             queued = insert_chat_message(
                 db, bot_guid, speaker['name'], result.message, channel='whisper', delay_seconds=delay,
                 event_id=event_id, player_guid=int(event.get('subject_guid') or 0),

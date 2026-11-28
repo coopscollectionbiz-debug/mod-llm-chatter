@@ -65,6 +65,46 @@ def superseded(history, player_guid, message):
     return any(not line.get('is_bot') for line in history[position + 1:])
 
 
+def _prior_line(history, player_guid, message):
+    """The line just before this turn in the scoped transcript (or None)."""
+    position = _turn_position(history, player_guid, message)
+    if not position:
+        return None
+    return history[position - 1]
+
+
+def _seconds_between(earlier, later):
+    try:
+        return abs((later['created_at'] - earlier['created_at']).total_seconds())
+    except (KeyError, TypeError, AttributeError):
+        return None
+
+
+def human_exchange(history, player_guid, message, window_seconds=120):
+    """A statement answering another human: the line before it is theirs.
+
+    "sent" after "inv me" is between two people; a bot replying to it reads as
+    eavesdropping. Questions are never a human exchange here.
+    """
+    if '?' in (message or ''):
+        return False
+    prior = _prior_line(history, player_guid, message)
+    if not prior or prior.get('is_bot') or int(prior.get('speaker_guid') or 0) == int(player_guid):
+        return False
+    position = _turn_position(history, player_guid, message)
+    gap = _seconds_between(prior, history[position])
+    return gap is None or gap <= window_seconds
+
+
+def thread_holder(history, player_guid, message, bots):
+    """The bot this turn continues: it spoke the line just before the player's turn."""
+    prior = _prior_line(history, player_guid, message)
+    if not prior or not prior.get('is_bot'):
+        return None
+    guid = int(prior.get('speaker_guid') or 0)
+    return next((bot for bot in bots if int(bot['bot_guid']) == guid), None)
+
+
 def already_answered(history, player_guid, message, window=6):
     """The same person asked the same thing very recently and a bot replied."""
     target = normalize(message)
@@ -129,6 +169,13 @@ def decide_party(message, bots, other_humans=(), history=(), player_guid=0, inte
         return Decision(True, bot, True, 'directly_addressed')
     if already_answered(history, player_guid, message):
         return Decision(False, reason='already_answered')
+    holder = thread_holder(history, player_guid, message, bots)
+    wanted = (({'healer'} if _HEAL.search(message or '') else set())
+              | ({'tank'} if _TANK.search(message or '') else set()))
+    if holder is not None and (not wanted or (holder.get('role') or '').casefold() in wanted):
+        # "nice, do you need linen?" right after Selwyn's line is for Selwyn,
+        # not whichever bot scores best; a role question still goes by role.
+        return Decision(True, holder, False, 'continues_thread')
     firsthand = set()
     if live and _RARE.search(message or ''):
         from chatter_live import firsthand_holders
@@ -155,6 +202,8 @@ def decide_general(message, history=(), player_guid=0):
         return Decision(False, reason='conversation_moved_on')
     if already_answered(history, player_guid, message):
         return Decision(False, reason='already_answered')
+    if human_exchange(history, player_guid, message):
+        return Decision(False, reason='human_exchange')
     return Decision(True, reason='general_turn')
 
 

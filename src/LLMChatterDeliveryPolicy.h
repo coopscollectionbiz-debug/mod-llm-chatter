@@ -46,6 +46,25 @@ inline bool MatchesReactiveAudience(std::string_view captured, std::string_view 
     return !captured.empty() && captured == source && captured == speaker;
 }
 
+// A reactive turn ("<process epoch>:<sequence>") is superseded when a human
+// spoke in the same audience after the turn was created: the moment passed or
+// someone already answered, so the queued bot reply would be redundant.
+// Turns from another worldserver process are never treated as superseded.
+inline bool TurnSupersededBy(std::string_view turn, std::string_view epoch, uint64_t latestHumanSeq)
+{
+    size_t const colon = turn.rfind(':');
+    if (colon == std::string_view::npos || colon == 0 || colon + 1 >= turn.size() || turn.substr(0, colon) != epoch)
+        return false;
+    uint64_t seq = 0;
+    for (char c : turn.substr(colon + 1))
+    {
+        if (c < '0' || c > '9' || seq > (UINT64_MAX - 9) / 10)
+            return false;
+        seq = seq * 10 + uint64_t(c - '0');
+    }
+    return latestHumanSeq > seq;
+}
+
 enum class DispatchDecision
 {
     Send,

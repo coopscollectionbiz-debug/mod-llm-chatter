@@ -5,6 +5,7 @@
 #include "LLMChatterShared.h"
 
 #include "LLMChatterConfig.h"
+#include "LLMChatterDeliveryPolicy.h"
 #include "AsyncCallbackProcessor.h"
 #include "Channel.h"
 #include "ChannelMgr.h"
@@ -2797,6 +2798,7 @@ std::atomic<uint64> ReactiveSequence{0};
 std::mutex ReactiveGroupMutex;
 std::unordered_map<uint32, uint64> ReactiveGroupEpochs;
 std::unordered_map<uint32, std::chrono::steady_clock::time_point> LastPartyReactiveTurn;
+std::unordered_map<std::string, uint64> LatestReactiveHuman;
 }
 
 std::string const& ReactiveProcessEpochId()
@@ -2819,6 +2821,24 @@ void InvalidatePartyReactiveAudience(Group* group)
     std::lock_guard lock(ReactiveGroupMutex);
     ReactiveGroupEpochs.erase(group->GetGUID().GetCounter());
     LastPartyReactiveTurn.erase(group->GetGUID().GetCounter());
+}
+
+void NoteReactiveHuman(std::string const& audience)
+{
+    if (audience.empty())
+        return;
+    std::lock_guard lock(ReactiveGroupMutex);
+    if (LatestReactiveHuman.size() > 8192)
+        LatestReactiveHuman.clear();  // bounded; at worst one redundant reply is not dropped
+    LatestReactiveHuman[audience] = ++ReactiveSequence;
+}
+
+bool ReactiveTurnSuperseded(std::string const& audience, std::string const& turn)
+{
+    std::lock_guard lock(ReactiveGroupMutex);
+    auto const latest = LatestReactiveHuman.find(audience);
+    return latest != LatestReactiveHuman.end() &&
+        LLMChatterDeliveryPolicy::TurnSupersededBy(turn, ReactiveProcessEpoch, latest->second);
 }
 
 void NotePartyReactiveTurn(uint32 groupId)
@@ -2869,6 +2889,8 @@ std::string GeneralReactiveAudience(Player* player, std::string const& channelNa
 
 void StoreReactiveChat(std::string const& audience, Player* speaker, bool isBot, std::string const& message)
 {
+    if (!isBot)
+        NoteReactiveHuman(audience);
     CharacterDatabase.Execute(
         "INSERT INTO llm_reactive_chat_history (audience,speaker_guid,speaker_name,is_bot,message) "
         "VALUES ('{}',{},'{}',{},'{}')", EscapeString(audience), speaker->GetGUID().GetCounter(),

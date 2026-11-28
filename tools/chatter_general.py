@@ -980,12 +980,8 @@ def process_general_player_msg_event(
         # Skip zone gap: the player asked a direct
         # question and is actively waiting. Cap at
         # 5s so the reply feels conversational.
-        delay1 = min(
-            calculate_dynamic_delay(
-                len(msg1), config, responsive=True,
-            ),
-            5.0,
-        )
+        from chatter_reply import reactive_delay
+        delay1 = min(reactive_delay(msg1, config, prev_message_length=len(player_message)), 5.0)
         conv_label = "conv" if is_conversation else "stmt"
         logger.info(
             "[GEN-FLOW] player-react %s | "

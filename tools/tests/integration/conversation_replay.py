@@ -23,6 +23,7 @@ Outputs <out>/<rev>-<model>-<split>.jsonl, one outcome per window and sample.
 """
 
 import argparse
+from datetime import datetime, timedelta
 import hashlib
 import json
 import os
@@ -34,6 +35,7 @@ import time
 HERE = Path(__file__).resolve().parent
 FIXTURE = HERE.parents[1] / 'tests' / 'fixtures' / 'conversation_windows_v1.json'
 
+BASE_TIME = datetime(2026, 11, 28, 20, 0, 0)
 PARTY_EXPIRY = 12.0
 WHISPER_EXPIRY = 20.0
 GENERAL_EXPIRY = 120.0
@@ -144,11 +146,13 @@ class Replay:
         out = []
         for line in window.get('history', []):
             out.append({'t': line['t'], 'speaker_name': line['who'], 'speaker_guid': self.guid(line['who']),
-                        'is_bot': self.is_bot(line['who']), 'message': line['text']})
+                        'is_bot': self.is_bot(line['who']), 'message': line['text'],
+                        'created_at': BASE_TIME + timedelta(seconds=line['t'])})
         probe = window.get('probe') or {}
         if include_probe and probe.get('text'):
             out.append({'t': probe['t'], 'speaker_name': probe['who'], 'speaker_guid': self.guid(probe['who']),
-                        'is_bot': False, 'message': probe['text']})
+                        'is_bot': False, 'message': probe['text'],
+                        'created_at': BASE_TIME + timedelta(seconds=probe['t'])})
         return out
 
     def traits(self, name):
@@ -312,6 +316,8 @@ class Replay:
             topology, count = 'single', 1
         else:
             topology, count = gp._choose_topology(self.config, len(candidates), bool(addressed.get('multi_addressed')))
+            if hasattr(gp, '_question_topology'):
+                topology, count = gp._question_topology(probe['text'], topology, count)
         responders = gp._select_responders(candidates, str(addressed.get('bot') or ''), count,
                                            gp._recent_bot_names(recent), 60)
         responders = [r for r in responders if gp.willing_to_speak(

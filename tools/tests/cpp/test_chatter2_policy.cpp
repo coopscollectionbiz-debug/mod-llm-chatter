@@ -165,6 +165,21 @@ static void FetchSqlCarriesClaims()
     CHECK(sql.find("AS reactive_turn, ") != std::string::npos);
 }
 
+static void HumanLineSupersedesOlderTurn()
+{
+    using LLMChatterDeliveryPolicy::TurnSupersededBy;
+    // Turn 41 was created after the asker's own line (seq 40).
+    CHECK(!TurnSupersededBy("1717:41", "1717", 40));
+    CHECK(!TurnSupersededBy("1717:41", "1717", 41));
+    CHECK(TurnSupersededBy("1717:41", "1717", 42));   // someone spoke after the turn
+    CHECK(!TurnSupersededBy("1716:41", "1717", 99));  // another worldserver process
+    CHECK(!TurnSupersededBy("", "1717", 99));
+    CHECK(!TurnSupersededBy("1717:", "1717", 99));
+    CHECK(!TurnSupersededBy(":41", "1717", 99));
+    CHECK(!TurnSupersededBy("1717:4x", "1717", 99));
+    CHECK(!TurnSupersededBy("1717:99999999999999999999999", "1717", 99));  // overflow fails closed (delivers)
+}
+
 int main()
 {
     ParsesWireFormat();
@@ -175,6 +190,7 @@ int main()
     RareClaimNeedsLiveVisibleSameRare();
     ReactiveRoutesStayOnTheirChannel();
     FetchSqlCarriesClaims();
+    HumanLineSupersedesOlderTurn();
     if (failures)
     {
         std::printf("%d check(s) failed\n", failures);

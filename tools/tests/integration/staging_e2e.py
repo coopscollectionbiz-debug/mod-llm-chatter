@@ -296,6 +296,44 @@ def main():
         # in the speaker's zone (sessions + sRandomPlayerbotMgr), never account
         # companions, and random-bot autologin is off on this disposable realm.
 
+        # Turn-taking: the player follows up before the bot's reply is due, so the
+        # queued reply is superseded and must not be delivered (C++ delivery check).
+        # (a) A quick follow-up is already in the transcript when the bridge picks the
+        # turn up: the Python social layer stays quiet (conversation_moved_on).
+        time.sleep(14)
+        client.drain()
+        client.say(wow.CHAT_PARTY, 'stagehello where is the arrow vendor?')
+        time.sleep(1.0)
+        client.say(wow.CHAT_PARTY, 'nvm found it')
+        late, seen = client.wait_chat(from_bot('party'), 20)
+        results['human_supersedes_before_generation'] = {
+            'pass': late is None, 'unexpected': late and late['text'],
+            'heard': [f"{l['type']}:{l['text'][:60]}" for l in seen if l['sender'] == BOT[0]]}
+        # (b) The follow-up arrives after the reply is queued but before it is due:
+        # only the worldserver's delivery check can drop it (superseded_by_human).
+        time.sleep(14)
+        client.drain()
+        watch = mysql.connector.connect(database='acore_characters', **DB)
+        cur = watch.cursor(buffered=True)
+        cur.execute('SELECT COALESCE(MAX(id), 0) FROM llm_chatter_messages')
+        mark = cur.fetchone()[0]
+        client.say(wow.CHAT_PARTY, 'stagehello which way to the mine?')
+        queued_at = None
+        started = time.time()
+        while time.time() - started < 20 and queued_at is None:
+            cur.execute("SELECT id FROM llm_chatter_messages WHERE id > %s AND channel = 'party' AND delivered = 0 "
+                        "AND delivery_reason = 'bot_group_player_msg'", (mark,))
+            if cur.fetchone():
+                queued_at = round(time.time() - started, 1)
+            else:
+                time.sleep(0.1)
+        watch.close()
+        client.say(wow.CHAT_PARTY, 'found it, nvm')
+        late, seen = client.wait_chat(from_bot('party'), 20)
+        results['human_supersedes'] = {'pass': late is None and queued_at is not None, 'queued_after_s': queued_at,
+                                       'unexpected': late and late['text'],
+                                       'heard': [f"{l['type']}:{l['text'][:60]}" for l in seen
+                                                 if l['sender'] == BOT[0]]}
         if real:
             # Extra real-model turns: a direct question, and a quiet unaddressed acknowledgment.
             turn('party_question', wow.CHAT_PARTY, f'@{BOT[1]} what level are you now?', from_bot('party'), gap=14)
@@ -328,6 +366,21 @@ def main():
             stack.stop_all()
         else:
             stack.stop('bridge')
+    if 'human_supersedes' in results:
+        dropped = [m for m in messages if isinstance(m, dict) and m.get('drop_reason') == 'superseded_by_human']
+        results['human_supersedes']['db_drop_reason'] = len(dropped)
+        results['human_supersedes']['pass'] = results['human_supersedes']['pass'] and len(dropped) >= 1
+    reply_timing = []
+    for m in messages if isinstance(messages, list) else []:
+        e = next((x for x in events if x.get('id') == m.get('event_id')), None)
+        if e and m.get('delivered_at') and e.get('created_at') and e.get('event_type') in (
+                'bot_group_player_msg', 'bot_player_whisper'):
+            reply_timing.append({'event': e['event_type'], 'seconds': (m['delivered_at'] - e['created_at']).total_seconds()
+                                 if hasattr(m['delivered_at'], 'year') else None,
+                                 'deadline': (e['expires_at'] - e['created_at']).total_seconds()
+                                 if hasattr(e.get('expires_at'), 'year') else None})
+    results['reply_timing'] = {'pass': all(t['seconds'] is None or t['deadline'] is None or t['seconds'] <= t['deadline']
+                                           for t in reply_timing), 'rows': reply_timing}
     meter = []
     if real:
         with open(stack.logs / 'provider.log', 'rb') as handle:

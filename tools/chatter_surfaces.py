@@ -61,7 +61,9 @@ _PUBLIC = ('This is a public channel: strangers can read it. Never reveal party 
            'conversations, whispers or anything only your group knows.')
 _PARTY = 'Only your group hears this. Talk like a groupmate, not a guide or an assistant.'
 _SOCIAL = ('Bots in this exchange are other players with their own moods. Let it end naturally after a few '
-           'lines; do not ask a new question in the final line, and never restart a finished topic.')
+           'lines; do not ask a new question in the final line, and never restart a finished topic. '
+           'Answer the content, not the speaker: do not open a reply by agreeing (yeah, same, fair, true, '
+           'good call); players often disagree, add one new detail or move on.')
 _COMBAT = ('Mid-fight: terse, practical, no lore, no questions that need an answer. Only mention your own '
            'health, mana or target if the prompt states it.')
 
@@ -512,6 +514,12 @@ def _stat_supported(number, prompt_text):
     return bool(re.search(rf'(?<!\d){n}\s*%|_pct"?\s*[:=]\s*{n}(?!\d)', prompt_text or ''))
 
 
+# Instruction talk leaking into a reply (seen with gpt-6-luna at effort none).
+# Valid JSON replies never contain these words; players never type them.
+_META_LEAK = re.compile(r'\bJSON\b|\b(?:output|response) (?:must|should) be\b|\bwait,? (?:output|the format)\b|'
+                        r'\bmust (?:be )?JSON\b', re.IGNORECASE)
+
+
 def check_reply(response, prompt, label):
     """Reason to discard a model reply, or ''. Never raises.
 
@@ -520,6 +528,7 @@ def check_reply(response, prompt, label):
       has no verified source, and the reply names one anyway.
     - ``out_of_world``: the reply points at websites, databases or other
       real-world things the player did not bring up first.
+    - ``meta_leak``: the model wrote about its output format instead of chatting.
     """
     if not _enabled or not response:
         return ''
@@ -546,6 +555,11 @@ def check_reply(response, prompt, label):
         if _OUT_OF_WORLD.search(text) and not _OUT_OF_WORLD.search(_player_text(current)):
             _count(f'{policy.name}.out_of_world')
             return 'out_of_world'
+        if _META_LEAK.search(text):
+            # The model narrated its own instructions into the reply
+            # ("JSON? Wait output must JSON only"): never show that.
+            _count(f'{policy.name}.meta_leak')
+            return 'meta_leak'
     except Exception:
         LOG.debug('surface reply check skipped for %s', label, exc_info=True)
     return ''

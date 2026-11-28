@@ -1032,6 +1032,9 @@ public:
         if (sLLMChatterConfig
                 ->IsPlayerChatPrefixIgnored(safeMsg))
             return true;
+        // Every human General line counts for supersession, including lines the
+        // cooldown or reply chance below never turns into an event.
+        NoteReactiveHuman(GeneralReactiveAudience(player, channel->GetName()));
 
         uint32 zoneId = player->GetZoneId();
         uint64 generalContextKey =

@@ -89,6 +89,30 @@ def with_public_knowledge(config, prompt, raw_message, deadline=None):
     return str(prompt) + data + EVIDENCE_RULES + '\n', [e.kind for e in used]
 
 
+def reactive_delay(message, config, prev_message_length=0, remaining=None):
+    """Typing delay for a reply a player is waiting on, fitted to its deadline.
+
+    A short reaction plus typing at 5-8 characters a second (1-6 s), never
+    later than ``remaining`` seconds minus a delivery margin: pickup and the
+    model call have already used part of the reply window, and the previous
+    fixed 4-8 s left party replies 1 s from their 12 s expiry on staging.
+    ``remaining`` None means no deadline is known.
+    """
+    import random
+    delay = random.uniform(0.8, 2.0) + len(message or '') / random.uniform(5.0, 8.0)
+    delay = max(1.0, min(6.0, delay))
+    if remaining is not None:
+        margin = float(config.get('LLMChatter.Dialogue.DeliveryMarginSeconds', 2.5))
+        delay = max(0.0, min(delay, float(remaining) - margin))
+    return round(delay, 2)
+
+
+def remaining_seconds(result):
+    """Seconds left before the reply's deadline when generation finished (or None)."""
+    left = (getattr(result, 'stats', None) or {}).get('deadline_ms')
+    return None if left is None else left / 1000.0
+
+
 def generate_reactive_reply(*, client, config, speaker, channel, asker, message, transcript=(),
                             audience_note='', live=None, intents=(), deadline=None, label='reactive_reply',
                             allow_fallback=True, metadata=None):

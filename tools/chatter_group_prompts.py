@@ -1173,22 +1173,27 @@ def build_death_reaction_prompt(
         )
 
     if is_player_death:
-        who = f"Your party leader {dead_name}"
+        who = f"Your groupmate {dead_name} (a real player)"
         if is_rp:
             style = (
                 "React in-character to your "
-                "leader falling. This is "
+                "groupmate falling. This is "
                 "serious — show concern, "
                 "urgency, protectiveness, "
                 "or grim determination "
                 "depending on personality."
             )
         else:
+            # Normal mode: a few words or a dry remark; the old
+            # "alarmed, concerned or reassuring" read as coaching
+            # ("let's regroup"). No examples on the A/B: a quoted 'rip'
+            # opened every line and "a practical note" became "I'll
+            # grab it" in 45%.
             style = (
-                "React to the party leader "
-                "dying. Could be alarmed, "
-                "concerned, joking about it, "
-                "or offering reassurance."
+                "React the way a groupmate types "
+                "when someone dies: a few words or "
+                "a dry remark about what got them. "
+                "Do not lecture or coach the group."
             )
     else:
         who = f"Your party member {dead_name}"
@@ -1201,9 +1206,10 @@ def build_death_reaction_prompt(
             )
         else:
             style = (
-                "React naturally. Could be "
-                "sympathy, humor, frustration, "
-                "or just acknowledgment."
+                "React naturally and briefly: "
+                "sympathy, dry humor or mild "
+                "frustration, in a few words. "
+                "Do not lecture or coach the group."
             )
 
     prompt = (
@@ -1232,7 +1238,10 @@ def build_death_reaction_prompt(
         f"{_pick_length_hint(mode)}\n"
         f"Rules:\n"
         f"- No quotes, no emojis\n"
-        f"- Mention {dead_name} by name\n"
+        # Forced naming made 42% of production death lines
+        # "<Name> went down?" questions; naming is optional now.
+        f"- Naming {dead_name} is optional\n"
+        f"- Do not ask a question: nobody needs to answer this\n"
         f"- Reflect your personality traits\n"
         f"- Don't repeat jokes or themes "
         f"already said in chat"

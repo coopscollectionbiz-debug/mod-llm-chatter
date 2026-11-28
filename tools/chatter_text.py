@@ -105,6 +105,20 @@ def _validate_emote(emote_str: Optional[str]) -> Optional[str]:
     return None
 
 
+# A trailing JSON object (or its brace-stripped remains) holding only the
+# side fields: '... text {"emote":"nod","action":null}' or '... "emote": "nod"'.
+_SIDE_FIELDS_TAIL = re.compile(
+    r'\s*\{?\s*((?:"(?:emote|action)"\s*:\s*(?:null|"[^"]*")\s*,?\s*)+)\}?\s*$',
+    re.IGNORECASE,
+)
+
+
+_FIELD_LINE = re.compile(
+    r'\{?\s*(?:"(?:emote|action|message)"\s*:\s*)?(?:null|none|"[^"]{0,40}")\s*,?\s*\}?',
+    re.IGNORECASE,
+)
+
+
 def parse_single_response(response: str) -> dict:
     """Parse a single LLM response that may be JSON
     with message/emote/action fields.
@@ -206,6 +220,31 @@ def parse_single_response(response: str) -> dict:
             'message': decoded.strip(),
             'emote': None,
             'action': None,
+        }
+
+    # Plain text followed by the other fields as their own
+    # object, e.g. 'tamsin down. {"emote":"sad","action":null}'
+    # (gpt-6-luna often answers in text and appends the rest).
+    # Keep the text, use the fields, never show the object.
+    # Or the text on its first line and bare field remains on the
+    # following ones: '"text"' / '"none"' / '"action": null'.
+    lines = [line.strip() for line in cleaned.splitlines() if line.strip()]
+    if len(lines) > 1 and all(_FIELD_LINE.fullmatch(line) for line in lines[1:]):
+        cleaned = lines[0]
+    tail = _SIDE_FIELDS_TAIL.search(cleaned)
+    if tail:
+        emote = action = None
+        try:
+            data = json.loads('{' + tail.group(1) + '}')
+            if isinstance(data, dict):
+                emote = _validate_emote(data.get('emote'))
+                action = _sanitize_action(data.get('action'))
+        except (json.JSONDecodeError, ValueError):
+            pass
+        return {
+            'message': cleaned[:tail.start()].strip().strip('"').strip(),
+            'emote': emote,
+            'action': action,
         }
 
     # Last resort: treat as plain text, but strip any

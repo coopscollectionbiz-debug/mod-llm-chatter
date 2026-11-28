@@ -110,6 +110,10 @@ void NotePartyReactiveTurn(uint32 groupId);
 bool HasRecentPartyReactiveTurn(uint32 groupId, uint32 seconds);
 std::string GeneralReactiveAudience(Player* player, std::string const& channelName);
 std::string NewReactiveTurn();
+// A human line in a reactive audience (Party, General, whisper); delivery drops
+// a queued Party/General reply whose turn is older than the latest one.
+void NoteReactiveHuman(std::string const& audience);
+bool ReactiveTurnSuperseded(std::string const& audience, std::string const& turn);
 // Worldserver process identity embedded in every reactive audience/turn.
 std::string const& ReactiveProcessEpochId();
 std::string GetChatterBotRoleName(Player* player);

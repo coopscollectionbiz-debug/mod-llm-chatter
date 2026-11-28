@@ -1757,8 +1757,9 @@ def _reply_party_turn_v2(db, client, config, event_id, bot, bot_guid, bot_name, 
             trace(outcome='silent_reply', **trace_fields)
             _mark_event(db, event_id, 'skipped')
             return False
-        reply_delay = calculate_dynamic_delay(
-            len(result.message), config, prev_message_length=len(player_message), responsive=True)
+        from chatter_reply import reactive_delay, remaining_seconds
+        reply_delay = reactive_delay(result.message, config, prev_message_length=len(player_message),
+                                     remaining=remaining_seconds(result))
         inserted = insert_chat_message(
             db, bot_guid, bot_name, result.message, channel='party', delay_seconds=reply_delay,
             event_id=event_id, config=config, group_id=group_id, delivery_policy='responsive',

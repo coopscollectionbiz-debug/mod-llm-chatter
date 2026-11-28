@@ -559,6 +559,11 @@ static DeliveryOutcome DeliverRow(
                 dropReasonOut = "stale_party_audience";
                 return DeliveryOutcome::Dropped;
             }
+            if (ReactiveTurnSuperseded(row.reactiveAudience, row.reactiveTurn))
+            {
+                dropReasonOut = "superseded_by_human";
+                return DeliveryOutcome::Dropped;
+            }
             if (!withinDeadline())
                 return DeliveryOutcome::Expired;
             SendPartyMessageInstant(bot, group, processedMessage, "");
@@ -585,6 +590,11 @@ static DeliveryOutcome DeliverRow(
             if (!destination)
             {
                 dropReasonOut = "stale_general_audience";
+                return DeliveryOutcome::Dropped;
+            }
+            if (ReactiveTurnSuperseded(row.reactiveAudience, row.reactiveTurn))
+            {
+                dropReasonOut = "superseded_by_human";
                 return DeliveryOutcome::Dropped;
             }
             if (!withinDeadline())

@@ -46,7 +46,7 @@ def select_party_responder(message, bots, other_names=()):
 def recent_transcript(db, audience, limit=8):
     with db.cursor(dictionary=True) as cursor:
         cursor.execute(
-            """SELECT speaker_name, is_bot, message, speaker_guid
+            """SELECT speaker_name, is_bot, message, speaker_guid, created_at
                FROM llm_reactive_chat_history WHERE audience = %s
                ORDER BY id DESC LIMIT %s""",
             (audience.encode("utf-8"), limit),

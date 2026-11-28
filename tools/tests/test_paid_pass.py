@@ -146,3 +146,53 @@ def test_metering_proxy_caps_and_logs_no_content(capsys):
     logged = json.loads(out.split('meter ', 1)[1])
     assert logged['token_field'] == 'max_completion_tokens' and logged['reasoning_effort'] == 'none'
     assert logged['capped'] is True
+
+
+# -- timing: reactive replies fit their in-game deadline ----------------------
+
+def test_reactive_delay_fits_the_deadline():
+    import random
+    import chatter_reply
+    random.seed(7)
+    cfg = {}
+    # Short reply, plenty of time: human-like 1-6 s, shorter than the old fixed 4-8 s floor.
+    delays = [chatter_reply.reactive_delay('80.', cfg, remaining=20) for _ in range(200)]
+    assert all(1.0 <= d <= 6.0 for d in delays) and max(delays) < 4.0
+    # Long reply: still capped at 6 s.
+    assert all(chatter_reply.reactive_delay('x' * 400, cfg, remaining=30) <= 6.0 for _ in range(50))
+    # Party: 12 s expiry, pickup and the model used 8 s -> at most 4 - 2.5 margin = 1.5 s.
+    assert all(chatter_reply.reactive_delay('on my way over', cfg, remaining=4.0) <= 1.5 for _ in range(50))
+    # Nothing left: send at once rather than after the deadline.
+    assert chatter_reply.reactive_delay('ok', cfg, remaining=1.0) == 0.0
+    # Unknown deadline: plain typing delay.
+    assert 1.0 <= chatter_reply.reactive_delay('sure', cfg) <= 6.0
+
+
+def test_reactive_paths_use_deadline_aware_delay():
+    for name in ('chatter_group.py', 'chatter_whisper.py'):
+        source = (TOOLS / name).read_text(encoding='utf-8')
+        assert 'reactive_delay(result.message' in source and 'remaining=remaining_seconds(result)' in source
+    assert 'reactive_delay(msg1' in (TOOLS / 'chatter_general.py').read_text(encoding='utf-8')
+
+
+def test_remaining_seconds_reads_generation_stats():
+    import chatter_reply
+    assert chatter_reply.remaining_seconds(SimpleNamespace(stats={'deadline_ms': 4500})) == 4.5
+    assert chatter_reply.remaining_seconds(SimpleNamespace(stats={})) is None
+
+
+# -- turn-taking: a newer human line drops a queued Party/General reply --------
+
+def test_delivery_drops_reply_superseded_by_a_human_line():
+    src = TOOLS.parent / 'src'
+    delivery = (src / 'LLMChatterDelivery.cpp').read_text(encoding='utf-8')
+    shared = (src / 'LLMChatterShared.cpp').read_text(encoding='utf-8')
+    player = (src / 'LLMChatterPlayer.cpp').read_text(encoding='utf-8')
+    # Both the Party and the General delivery branches check before sending.
+    assert delivery.count('ReactiveTurnSuperseded(row.reactiveAudience, row.reactiveTurn)') == 2
+    assert delivery.count('"superseded_by_human"') == 2
+    # Every stored human reactive line is noted ...
+    assert 'if (!isBot)\n        NoteReactiveHuman(audience);' in shared
+    # ... and General notes lines before its cooldown/chance gates return early.
+    general = player.index('NoteReactiveHuman(GeneralReactiveAudience(player, channel->GetName()));')
+    assert player.index('_generalChatCooldownsMutex);', general) - general < 1500  # the cooldown follows the note

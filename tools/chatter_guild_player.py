@@ -2,6 +2,7 @@
 
 import logging
 import random
+import re
 from typing import Dict, List, Optional, Tuple
 
 from chatter_personality import willing_to_speak
@@ -328,6 +329,53 @@ def _select_responders(
         selected.append(picked)
         remaining.remove(picked)
     return selected
+
+
+_GUILD_WORD = re.compile(r"[\w'-]+")
+
+
+def guild_turn_gate(player_message, player_name, recent, bot_names, human_names=()):
+    """Silence for Guild turns that belong to the humans (before any model call).
+
+    Returns a reason or ''. A line naming a bot is always for the bots.
+    - addressed_to_human: it opens with (or @-mentions) another human's name;
+    - human_exchange: a statement right after another human's line.
+    The human names come from the guild-wide session transcript.
+    """
+    text = (player_message or '').strip()
+    words = [w.casefold() for w in _GUILD_WORD.findall(text)]
+    if not words:
+        return ''
+    bots = {name.casefold() for name in bot_names if name}
+    if any(word in bots for word in words):
+        return ''
+    me = (player_name or '').casefold()
+    humans = {name.casefold() for name in human_names if name}
+    humans |= {str(row.get('speaker_name') or '').casefold() for row in recent or () if not row.get('is_bot')}
+    humans.discard(me)
+    humans.discard('')
+    mentioned = {m.casefold() for m in re.findall(r'@([\w-]+)', text)}
+    if words[0] in humans or mentioned & humans:
+        return 'addressed_to_human'
+    if '?' in text:
+        return ''
+    rows = list(recent or ())
+    for index in range(len(rows) - 1, -1, -1):
+        row = rows[index]
+        if (not row.get('is_bot') and str(row.get('speaker_name') or '').casefold() == me
+                and str(row.get('message') or '').strip() == text):
+            prior = rows[index - 1] if index else None
+            if prior and not prior.get('is_bot') and str(prior.get('speaker_name') or '').casefold() != me:
+                return 'human_exchange'
+            break
+    return ''
+
+
+def _question_topology(player_message, topology, responder_count):
+    """A plain question gets an answer, not a multi-bot conversation about it."""
+    if topology == 'conversation' and '?' in (player_message or ''):
+        return 'single', 1
+    return topology, responder_count
 
 
 def _choose_topology(
@@ -1255,6 +1303,11 @@ def process_guild_player_message_event(
         candidate['name']
         for candidate in candidates
     ]
+    gate = guild_turn_gate(player_message, player_name, recent, names)
+    if gate:
+        logger.info("guild_player_message player=%s quiet: %s", player_name, gate)
+        _mark_event(db, event_id, 'skipped')
+        return False
     addressed = find_addressed_bot(
         player_message,
         names,
@@ -1300,10 +1353,13 @@ def process_guild_player_message_event(
     if reply_optional or (brief_casual and not multi_addressed):
         topology, responder_count = 'single', 1
     else:
-        topology, responder_count = _choose_topology(
-            config,
-            len(candidates),
-            multi_addressed,
+        topology, responder_count = _question_topology(
+            player_message,
+            *_choose_topology(
+                config,
+                len(candidates),
+                multi_addressed,
+            ),
         )
     responders = _select_responders(
         candidates,
