@@ -37,8 +37,40 @@ Merge the `CHATTER 2.0` keys of `conf/mod_llm_chatter.conf.dist` into the produc
 | `LLMChatter.Context.LiveStateEnable` | 1 | |
 | `LLMChatter.Whisper.Enable` | **0, then 1 after the supervised session** | Applies to world and bridge |
 | `LLMChatter.Trace.Enable` | 1 during the first week | Content-free. Now includes `rejected` (unsupported claims) |
+| `LLMChatter.GroupChatter.GreetingsPerMinute` | 3 | Bots past the limit join quietly (no greeting or farewell). Production saw up to 18 greetings at once |
+| `LLMChatter.GroupChatter.CalloutsPer10s` | 2 | Live low-health / out-of-mana callouts per group |
 
-Keep provider, model, temperature, timeouts and retries **unchanged**. Model migration is a separate, authorised change.
+Keep provider, model, temperature, timeouts and retries **unchanged** in the same rollout. The model migration (§2a) is a separate, authorised change, so the two can be told apart.
+
+## 2a. Provider migration: gpt-4o-mini to gpt-6-luna
+
+- **Why.**
+  - OpenAI shuts down `gpt-4o-mini-2024-07-18` on **2027-01-14** (deprecations page, checked 2026-11-27); GPT-4o, GPT-4.1 and GPT-4.1 mini share that date.
+  - The replacement it recommends is `gpt-6-luna`: Chat Completions, reasoning effort `none`…`max` (default `medium`), image input, $0.10 / $0.50 per million input/output tokens.
+  - Production runs `Provider=openai`, `Model=gpt-4o-mini`.
+- **What the code does now.**
+  - The default OpenAI and vision model is `gpt-6-luna`.
+  - An explicit `gpt-4o-mini` is kept exactly as configured; earlier code aliased it to the default, which would have switched models silently.
+  - The bridge startup and `chatter_healthcheck` show a `model_lifecycle` warning with the upgrade settings.
+  - For the gpt-6 family an empty `OpenAI.ReasoningEffort` is sent as `none`. At the default `medium`, hidden reasoning would spend the 60–200-token chatter budgets.
+- **Steps, after the code rollout has been stable.**
+  1. **Staging, paid smoke test.** Roughly 14 requests, run with `real_model_eval.py --model gpt-6-luna --max-requests 14 --authorize-paid-requests`, the key in `CHATTER_EVAL_API_KEY` only.
+     - Pass: no empty replies.
+     - Pass: no `Adjusted request parameters` warning; if one appears, record which parameter was dropped.
+     - Pass: p95 latency within 1.5× gpt-4o-mini's 1.45 s.
+     - Pass: the grounding/unslop metrics no worse than run 3.
+  2. **Production config.** Set `LLMChatter.Model = gpt-6-luna`, leave `LLMChatter.OpenAI.ReasoningEffort` empty, and set `LLMChatter.Screenshot.VisionModel = gpt-6-luna` if vision is used. Restart the bridge only.
+  3. **Watch for 24 h.**
+     - `llm.circuit_open`;
+     - provider latency in `[DIAG]`;
+     - `LLM returned no text content` warnings;
+     - `skipped.llm.reply.*`;
+     - cost on the OpenAI dashboard.
+- **Rollback.** Set `LLMChatter.Model = gpt-4o-mini` and restart the bridge; this works until 2027-01-14. After that date, the rollback is `LLMChatter.Provider = anthropic` with `claude-haiku-4-5-20251001` (needs a key), or `LLMChatter.Enable = 0`.
+- **Not verified.**
+  - Whether the real endpoint accepts `temperature` with effort `none`. If it doesn't, the bridge drops it once and remembers.
+  - Real latency, output length and refusal shape.
+  - OpenRouter's `openai/gpt-6-luna` route (`DEFAULT_OPENROUTER_MODEL` is unchanged).
 
 ## 3. Schema migration
 
@@ -56,7 +88,7 @@ Take these before deploying:
 
 ## 5. Compatibility checks before rollout
 
-1. **Test suite.** Run `python -m pytest tools/tests -q` on the target host. Expected: **632 passed, 4 skipped** (the 4 run against a disposable MySQL on 3337).
+1. **Test suite.** Run `python -m pytest tools/tests -q` on the target host. Expected: **682 passed, 4 skipped** (the 4 run against a disposable MySQL on 3337).
 2. **Schema.** After the migration, confirm the `claim_json` column and the `bot_player_whisper` ENUM value exist.
 3. **Legacy dry run.** With `Dialogue.Pipeline=1` and `Whisper.Enable=0`, behaviour must match Patch 1.
 4. **Playerbots commands** (with the Playerbots branch):
