@@ -370,7 +370,22 @@ def same_story(a, b):
     return len(shared) >= 4 and len(shared) / max(1, min(len(ta), len(tb))) >= 0.6
 
 
+# Advertising and gold-selling copy is never a topic: on the wording check the
+# bots discussed a "50% off Warcraft gold" item instead of ignoring it.
+PROMOTIONAL = re.compile(
+    r'(?:\b\d{1,3}\s?% off\b|\b(?:discount|promo) code\b|\bcoupons?\b|\bbuy now\b|\blimited[- ]time offer\b|'
+    r'\blimited offer\b|\border now\b|\bfree shipping\b|\bgiveaway\b|\bsponsored\b|'
+    r'\b(?:cheap|buy|sell|selling|discounted)\s+(?:wow\s+|warcraft\s+)?gold\b|'
+    r'\bgold[- ]?(?:shop|seller|selling)s?\b|\bpower[- ]?leveling service\b|\bwarcraft gold at\b)', re.I)
+
+
+def promotional(article):
+    return bool(PROMOTIONAL.search(article.title + ' ' + article.summary))
+
+
 def relevant(article):
+    if promotional(article):
+        return False
     return article.topic == 'general' or bool(re.search(
         r'\b(?:' + TERMS[article.topic] + r')\b', article.title + ' ' + article.summary, re.I))
 
