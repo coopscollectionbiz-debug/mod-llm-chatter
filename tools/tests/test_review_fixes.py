@@ -35,8 +35,10 @@ def test_stock_lines_are_flagged(kind, line):
 
 
 def test_repeats_and_shared_openers_are_flagged():
-    variety.note('greeting', 'hey, ready when you are')
-    assert variety.stale_reason('greeting', 'Hey, ready when you are!') == 'repeat'
+    variety.note('greeting', 'hey, what are we killing')
+    assert variety.stale_reason('greeting', 'Hey, what are we killing!') == 'repeat'
+    # gpt-6-luna's stock greeting (5/9 raid lines on the replay) is stock outright.
+    assert variety.stale_reason('greeting', 'Hey Tamsin, ready when you are.') == 'stock'
     variety.note('greeting', 'ok fine, lead the way')
     variety.note('greeting', 'ok fine, but i pick the mobs')
     assert variety.stale_reason('greeting', 'ok fine, whatever works') == 'same_opener'
