@@ -58,6 +58,12 @@ class FixtureHandler(BaseHTTPRequestHandler):
         }
         found = max(((text.rfind(key), key) for key in fixtures if key in text), default=None)
         label, line = fixtures[found[1]] if found else ("other", "")
+        if not found and "<rss_data>" in text:
+            label, line = "rss", "stagerss realm news says the anniversary raid tier opens next week"
+        elif not found and "general channel" in text:
+            label, line = "ambient", "stageambient quiet out here today"
+        elif not found and "stagegen" not in text and "general chat" in text and "redridge" in text:
+            label, line = "general_reply", "stageanswer east road through elwynn, then the lakeshire bridge"
         # Only fixture classes and engine markers, never prompt bodies.
         surface = "surface" if "surface (" in text else "-"
         print(label, surface, flush=True)

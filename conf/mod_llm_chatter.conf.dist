@@ -669,6 +669,19 @@ LLMChatter.GroupChatter.Enable = 1
 LLMChatter.GeneralChannel.Enable = 1
 
 #
+#   LLMChatter.GeneralChannel.HumanQuietSeconds [BRIDGE + WORLD]
+#       Description: Bot-initiated General lines (ambient talk, RSS topics,
+#                    capital templates, follow-ups) hold back while a real
+#                    player spoke in that zone's General within this many
+#                    seconds. The bridge skips the request before any RSS
+#                    selection or model call; the worldserver also drops a
+#                    queued line at delivery. Replies to players are not
+#                    affected. 0 disables.
+#       Default:     60
+#
+LLMChatter.GeneralChannel.HumanQuietSeconds = 60
+
+#
 #   LLMChatter.GeneralChat.PlayerReplyEnable
 #       Enable bot reactions/replies to PLAYER messages in the General
 #       channel. This only governs responses to what players type; it
@@ -3703,6 +3716,16 @@ LLMChatter.RSS.TopicChance = 5
 LLMChatter.RSS.TopicCooldownMinutes = 60
 LLMChatter.RSS.ArticleCooldownMinutes = 360
 LLMChatter.RSS.ArticleDailyLimit = 2
+
+#
+#   LLMChatter.RSS.ArticleLifetimeLimit
+#       Description: Times one story may be shared while it is fresh. Headlines
+#                    rewritten by another feed count as the same story.
+#                    0 = no lifetime limit (up to ArticleDailyLimit per UTC day
+#                    for MaxAgeHours: about 8 times for a 72 h story).
+#       Default:     1
+#
+LLMChatter.RSS.ArticleLifetimeLimit = 1
 LLMChatter.RSS.BotArticleCooldownHours = 24
 # Total added RSS system + data characters, not a per-article token budget.
 LLMChatter.RSS.ContextChars = 1100

@@ -187,12 +187,12 @@ def authenticate(host, port, username, password, timeout=10):
 
 
 class WorldClient:
-    def __init__(self, host, port, username, session_key, realm_id=1, log=None):
+    def __init__(self, host, port, username, session_key, realm_id=1, log=None, timeout=15):
         _loopback(host)
         self.username = username.upper()
         self.key = session_key
         self.realm_id = realm_id
-        self.sock = socket.create_connection((host, port), timeout=15)
+        self.sock = socket.create_connection((host, port), timeout=timeout)
         self.encrypt = self.decrypt = None
         self.send_lock = threading.Lock()
         self.chat = queue.Queue()
