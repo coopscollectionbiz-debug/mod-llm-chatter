@@ -94,7 +94,17 @@ def main():
                               'LLMChatter.GeneralChannel.HumanQuietSeconds': '60',
                               'LLMChatter.CapitalTemplateChance': '0'})
         scenario = logs / 'rss_scenario.json'
-        scenario.write_text(json.dumps({'feeds': {FEED_PATH: {'title': 'Realm News', 'items': [STORY]}}}),
+        scenario.write_text(json.dumps({'feeds': {
+            FEED_PATH: {'title': 'Realm News', 'items': [STORY]},
+            '/tech.xml': {'title': 'Tech Wire', 'items': [{'title': 'New laptop chips promise better gaming battery life',
+                                                           'summary': 'Benchmarks show longer sustained performance.',
+                                                           'source': 'Tech Wire', 'link': 'https://tech.example.org/chips',
+                                                           'age_hours': 3}]},
+            '/ent.xml': {'title': 'Screen Report', 'items': [{'title': 'Warcraft film sequel enters early development',
+                                                              'summary': 'The studio confirmed a writer is attached.',
+                                                              'source': 'Screen Report',
+                                                              'link': 'https://screen.example.org/warcraft-film',
+                                                              'age_hours': 4}]}}}),
                             encoding='utf-8')
         stack.start('rssfixture', [sys.executable, '-u', str(tools / 'tests' / 'rss_fixture_server.py'),
                                    '--port', '11480', '--scenario', str(scenario)], str(tools))
@@ -113,7 +123,7 @@ def main():
                      f'LLMChatter.Model = {args.model}',
                      'LLMChatter.OpenAI.ApiKey =' if real else 'LLMChatter.OpenAI.ApiKey = staging-fixture-not-a-key',
                      'LLMChatter.OpenAI.ReasoningEffort =',
-                     'LLMChatter.RSS.Enable = 1', 'LLMChatter.RSS.Feeds = gaming::http://feeds.realm-news.example/wow.xml',
+                     'LLMChatter.RSS.Enable = 1', 'LLMChatter.RSS.Feeds = gaming::http://feeds.realm-news.example/wow.xml|technology::http://feeds.tech-wire.example/tech.xml|entertainment::http://feeds.screen-report.example/ent.xml',
                      'LLMChatter.RSS.TopicChance = 100', 'LLMChatter.RSS.RefreshMinutes = 5',
                      f'LLMChatter.RSS.Path = {rss_db}', 'LLMChatter.RequestLog.Enable = 1',
                      f'LLMChatter.RequestLog.Path = {request_log}', '']
@@ -161,13 +171,19 @@ def main():
         result['step'] = 'zone'
         time.sleep(5)
         # Goldshire (Elwynn Forest): not a capital, so no zero-token city templates.
+        pending_channel = []
+
         def command(text, wait=4):
-            client.drain()
             client.say(wow.CHAT_SAY, text)
             _, seen = client.wait_chat(lambda l: False, wait)
+            pending_channel.extend(l for l in seen if l['type'] == 'channel' and l['sender'] != client.guid)
             return [l['text'][:120] for l in seen if l['type'] == 'system']
         # Teleport commands are refused on this realm (.tele/.go silent); the player logs
         # in at Stormwind, so bots are summoned there and city templates are off.
+        # Join General before anything else happens, so no early line (RSS) is missed.
+        client.join_channel('General - Stormwind City', 1)
+        time.sleep(2)
+        t_join = time.time()
         result['gm'] = {'gps': command('.gps', 4)}
         cur.execute(f"""SELECT c.name FROM characters c LEFT JOIN group_member g ON g.memberGuid = c.guid
                         WHERE c.online = 1 AND c.guid <> %s AND c.race IN {ALLIANCE} AND g.memberGuid IS NULL
@@ -182,11 +198,19 @@ def main():
         if not summoned:
             raise RuntimeError('no same-faction random bots online')
         channel = f'General - {zone_name}'
-        client.join_channel(channel, 1)
-        time.sleep(3)
-        client.drain()
         result['channel'] = channel
-        t0 = time.time()
+        t0 = t_join
+        early = []
+        while True:  # lines that arrived while bots were being summoned
+            line, _ = client.wait_chat(lambda l: l['type'] == 'channel', 0.2)
+            if not line:
+                break
+            if line['sender'] != client.guid:
+                early.append({'t': round(line['at'] - t0, 1), 'channel': line['channel'], 'sender': line['sender'],
+                              'text': line['text']})
+        early = [{'t': round(l['at'] - t0, 1), 'channel': l['channel'], 'sender': l['sender'], 'text': l['text']}
+                 for l in pending_channel] + early
+        result['phases']['joining'] = {'seconds': round(time.time() - t0, 1), 'heard': early, 'player_said': []}
 
         def listen(seconds, phase, say=None):
             heard, said = [], []

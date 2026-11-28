@@ -2540,9 +2540,7 @@ CREATIVE_TWISTS = [
     # Social twists
     "Respond to an imaginary previous message",
     "Change topic abruptly",
-    "Agree with something nobody said",
     "Disagree politely with thin air",
-    "Give unsolicited advice",
     "Ask a question then immediately answer it yourself",
     # Expression twists
     "Use onomatopoeia",
@@ -2557,7 +2555,6 @@ CREATIVE_TWISTS = [
     "Say something sarcastically obvious",
     "Exaggerate wildly for comic effect",
     "Make a self-deprecating joke",
-    "Find an absurd silver lining",
 ]
 
 GOSSIP_CREATIVE_TWISTS = [

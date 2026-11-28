@@ -565,8 +565,9 @@ def build_bot_welcome_prompt(
 
     prompt += (
         f"\nA new player named {new_bot_name} "
-        f"just joined your party. Welcome them "
-        f"briefly.\n"
+        f"just joined your party. Acknowledge "
+        f"them briefly in your own way, or keep "
+        f"it to a plain hi.\n"
         f"Length: {wl_hint}\n"
         f"Length mode: short only (keep it brief)\n\n"
         f"Don't repeat jokes or themes already "
@@ -803,12 +804,12 @@ def build_kill_reaction_prompt(
     if is_boss:
         kill_context = (
             f"Your party just killed the boss "
-            f"{creature_name}! This was a big fight."
+            f"{creature_name} after a real fight."
         )
     elif is_rare:
         kill_context = (
             f"Your party just killed a rare mob: "
-            f"{creature_name}. Nice find!"
+            f"{creature_name}."
         )
     elif in_raid:
         kill_context = (
@@ -953,20 +954,19 @@ def build_loot_reaction_prompt(
     elif item_quality >= 4:
         loot_context = (
             f"{who} just looted {item_name}, an "
-            f"{quality_label} item! This is a huge "
-            f"find!"
+            f"{quality_label} item, which is "
+            f"genuinely rare."
         )
     elif item_quality == 3:
         loot_context = (
             f"{who} just looted {item_name}, a "
-            f"{quality_label} item. That's a nice "
-            f"drop worth mentioning."
+            f"{quality_label} item."
         )
     else:
         loot_context = (
             f"{who} just looted {item_name}, an "
-            f"{quality_label} item. Not bad, make "
-            f"a brief casual remark about it."
+            f"{quality_label} item. Routine; a word "
+            f"or two at most."
         )
 
     if is_rp:
@@ -1287,9 +1287,7 @@ def build_levelup_reaction_prompt(
         who = f"{leveler_name} (the real player)"
 
     levelup_context = (
-        f"{who} just reached level {new_level}! "
-        f"Leveling up is always exciting. "
-        f"Congratulate or react to this milestone."
+        f"{who} just reached level {new_level}."
     )
 
     if is_rp:
@@ -1300,9 +1298,10 @@ def build_levelup_reaction_prompt(
         )
     else:
         style = (
-            "React naturally in party chat. "
-            "Congratulate or comment on "
-            "the level-up."
+            "React in party chat the way you "
+            "actually would: a quick grats, a plain "
+            "comment, or warmer if that is you or "
+            "it is a big level. Keep it brief."
         )
 
     prompt = (
@@ -1380,17 +1379,12 @@ def build_quest_complete_reaction_prompt(
             f" You turned it in to "
             f"{turnin_npc} (the quest giver NPC). "
             f"Do NOT address or congratulate the "
-            f"NPC — talk to your PARTY instead. "
-            f"Celebrate with your teammates."
+            f"NPC — talk to your PARTY instead."
         )
     quest_context = (
         f"TRANSACTION COMPLETE: Your group "
         f"handed in \"{quest_name}\" and got "
-        f"paid.{npc_note} "
-        f"Celebrate the XP, gold, reward item, "
-        f"or simply ticking the quest off the "
-        f"log. This is a TEAM win — use 'we' "
-        f"language."
+        f"paid.{npc_note}"
     )
     if quest_details:
         quest_context += (
@@ -1410,9 +1404,10 @@ def build_quest_complete_reaction_prompt(
         )
     else:
         style = (
-            "Casual celebration — quest done, "
-            "reward collected, moving on. "
-            "Brief and team-oriented."
+            "Mention it only as much as it deserves: "
+            "the reward, the XP or just being done "
+            "with it. Routine turn-ins rarely need "
+            "more than a few plain words."
         )
 
     prompt = (
@@ -1604,17 +1599,13 @@ def build_achievement_reaction_prompt(
     if bot_is_achiever:
         achieve_context = (
             f"You just earned the achievement "
-            f"\"{achievement_name}\"! Achievements "
-            f"are a big deal — celebrate your own "
-            f"accomplishment with excitement!"
+            f"\"{achievement_name}\"."
         )
     else:
         achieve_context = (
             f"Your groupmate {achiever_name} just "
             f"earned the achievement "
-            f"\"{achievement_name}\"! Congratulate "
-            f"them — achievements are a big deal "
-            f"and worth celebrating!"
+            f"\"{achievement_name}\"."
         )
 
     if bot_is_achiever:
@@ -1625,8 +1616,9 @@ def build_achievement_reaction_prompt(
             )
         else:
             style = (
-                "Celebrate your own achievement "
-                "in party chat. Be proud!"
+                "Mention it the way you would: "
+                "pleased, matter-of-fact or a little "
+                "proud, in a few words."
             )
     else:
         if is_rp:
@@ -1638,10 +1630,9 @@ def build_achievement_reaction_prompt(
             )
         else:
             style = (
-                "Congratulate your groupmate "
-                "naturally in party chat. "
-                "Achievements are special, "
-                "be excited for them!"
+                "Congratulate them briefly in your "
+                "own words; how warm depends on you "
+                "and on how hard it was to get."
             )
 
     prompt = (
@@ -2368,8 +2359,8 @@ def build_resurrect_reaction_prompt(
     else:
         style = (
             "React naturally to being brought "
-            "back to life. Could be grateful, "
-            "relieved, dramatic, or casual."
+            "back: thanks, a dry remark about the "
+            "death, or just getting back to it."
         )
 
     prompt = (
@@ -2393,7 +2384,7 @@ def build_resurrect_reaction_prompt(
         f"{_pick_length_hint(mode)}\n"
         f"Rules:\n"
         f"- No quotes, no emojis\n"
-        f"- Express gratitude, relief, or drama\n"
+        f"- Thanks are optional; no speeches\n"
         f"- Reflect your personality traits\n"
         f"- Don't repeat jokes or themes "
         f"already said in chat"
@@ -4911,11 +4902,7 @@ def build_quest_complete_conversation_prompt(
     quest_context = (
         f"TRANSACTION COMPLETE: Your group "
         f"handed in \"{quest_name}\" and got "
-        f"paid.{npc_note} "
-        f"Celebrate the XP, gold, reward item, "
-        f"or simply ticking the quest off the "
-        f"log. This is a TEAM win — use 'we' "
-        f"language."
+        f"paid.{npc_note}"
     )
     if quest_details:
         quest_context += (

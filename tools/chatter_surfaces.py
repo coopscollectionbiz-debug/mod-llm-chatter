@@ -57,6 +57,12 @@ class SurfacePolicy:
 
 
 _SHORT = 'Keep it to one short natural chat line; players do not narrate.'
+# Event templates used to script the feeling ("nice drop worth mentioning",
+# "express gratitude", "celebrate the XP"); production lines then praised 91% of
+# loot and thanked or cheered in a third of rezzes and farewells.
+_MOMENT = ('Match the size of the moment and your own temperament. Routine things (trash, ordinary loot, '
+           'a rez, a turn-in, someone joining or leaving) get a plain remark or a shrug; save real enthusiasm '
+           'for genuine milestones, and only if it suits you. Do not cheer, praise, thank or wish luck by reflex.')
 _PUBLIC = ('This is a public channel: strangers can read it. Never reveal party plans, private '
            'conversations, whispers or anything only your group knows.')
 _PARTY = 'Only your group hears this. Talk like a groupmate, not a guide or an assistant.'
@@ -99,20 +105,21 @@ SURFACES = {s.name: s for s in (
                   rules=_SOCIAL),
     # Game events.
     SurfacePolicy('combat', 'party', 'party', lifecycle='event', rules=_COMBAT),
-    SurfacePolicy('boss', 'party', 'party', lifecycle='event', rules=_COMBAT),
-    SurfacePolicy('dungeon', 'party', 'party', lifecycle='event', rules=_PARTY + ' ' + _SHORT),
+    SurfacePolicy('boss', 'party', 'party', lifecycle='event', rules=_COMBAT + ' ' + _MOMENT),
+    SurfacePolicy('dungeon', 'party', 'party', lifecycle='event', rules=_PARTY + ' ' + _SHORT + ' ' + _MOMENT),
     SurfacePolicy('group_event', 'party', 'party', lifecycle='event', max_speakers=2,
-                  rules=_PARTY + ' ' + _SHORT),
+                  rules=_PARTY + ' ' + _SHORT + ' ' + _MOMENT),
     SurfacePolicy('quest', 'party', 'party', 'quest_id', lifecycle='event', max_speakers=2,
-                  rules=_PARTY + ' Do not invent quest objectives, givers or rewards beyond the prompt and DATA.'),
+                  rules=_PARTY + ' Do not invent quest objectives, givers or rewards beyond the prompt and DATA. '
+                  + _MOMENT),
     SurfacePolicy('group_lifecycle', 'party', 'party', lifecycle='event', max_speakers=2,
-                  rules=_PARTY + ' ' + _SHORT),
-    SurfacePolicy('raid', 'raid', 'party', lifecycle='event', max_speakers=2, rules=_COMBAT),
+                  rules=_PARTY + ' ' + _SHORT + ' ' + _MOMENT),
+    SurfacePolicy('raid', 'raid', 'party', lifecycle='event', max_speakers=2, rules=_COMBAT + ' ' + _MOMENT),
     SurfacePolicy('battleground', 'battleground', 'party', lifecycle='event', max_speakers=2,
-                  rules='Battleground chat: your team only. ' + _SHORT),
+                  rules='Battleground chat: your team only. ' + _SHORT + ' ' + _MOMENT),
     SurfacePolicy('world_event', 'general', 'public', lifecycle='initiation', max_speakers=3,
                   rules=_PUBLIC + ' ' + _SOCIAL),
-    SurfacePolicy('general_loot', 'general', 'public', lifecycle='event', rules=_PUBLIC + ' ' + _SHORT),
+    SurfacePolicy('general_loot', 'general', 'public', lifecycle='event', rules=_PUBLIC + ' ' + _SHORT + ' ' + _MOMENT),
     SurfacePolicy('zone', 'general', 'public', lifecycle='event', rules=_PUBLIC + ' ' + _SHORT),
     SurfacePolicy('emote', 'party', 'party', lifecycle='event', rules=_SHORT),
     SurfacePolicy('screenshot', 'party', 'party', lifecycle='event', max_speakers=2,
@@ -154,7 +161,8 @@ LABEL_SURFACE = {
     'reaction_emote': 'emote', 'reaction_emote_obs': 'emote',
     'reaction_zone_intrusion': 'zone', 'general_loot': 'general_loot',
     'reaction_world_event': 'world_event', 'event_conv': 'world_event',
-    'raid_battle_cry': 'raid', 'screenshot_conv': 'screenshot', 'precache': 'precache',
+    'raid_battle_cry': 'raid', 'reaction_raid': 'raid',  # 328 prod requests fell to 'system' (no rules)
+    'screenshot_conv': 'screenshot', 'precache': 'precache',
     'memory_generation': 'system', 'bot_tone': 'system', 'bot_backstory': 'system',
     'guild_session_summary': 'system', 'find_addressed_bot': 'system', 'screenshot_vision': 'system',
 }

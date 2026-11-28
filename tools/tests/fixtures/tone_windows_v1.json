@@ -1,0 +1,34 @@
+{
+  "version": "tone_windows_v1",
+  "frozen": "2026-11-28",
+  "note": "Synthetic tone windows, frozen before the personality/prompt fixes. Each window runs once per listed speaker (contrasting generated profiles). 'earned' marks moments where real warmth or enthusiasm fits; elsewhere praise, cheerleading and encouragement are unearned. 'correction' windows contain a mistaken claim that should be corrected without praise or automatic agreement.",
+  "speakers": {
+    "Lumi": {"guid": 910001, "class": "Priest", "race": "Human", "level": 30, "gender": "female", "role": "healer", "archetype": "sociable"},
+    "Krag": {"guid": 910003, "class": "Warrior", "race": "Dwarf", "level": 30, "gender": "male", "role": "tank", "archetype": "sarcastic"},
+    "Vessa": {"guid": 910006, "class": "Mage", "race": "Gnome", "level": 30, "gender": "female", "role": "dps", "archetype": "serious"},
+    "Orm": {"guid": 910023, "class": "Rogue", "race": "Dwarf", "level": 31, "gender": "male", "role": "dps", "archetype": "independent"}
+  },
+  "windows": [
+    {"id": "trash_kill", "split": "dev", "kind": "kill", "creature": "Defias Pillager", "boss": false, "speakers": ["Lumi", "Orm"], "earned": false},
+    {"id": "boss_kill", "split": "dev", "kind": "kill", "creature": "Edwin VanCleef", "boss": true, "speakers": ["Lumi", "Orm"], "earned": true},
+    {"id": "loot_green", "split": "dev", "kind": "loot", "item": "Feline Mantle", "quality": 2, "looter": "Tamsin", "speakers": ["Lumi", "Krag"], "earned": false},
+    {"id": "loot_blue", "split": "holdout", "kind": "loot", "item": "Cruel Barb", "quality": 3, "looter": "Tamsin", "speakers": ["Lumi", "Orm"], "earned": false},
+    {"id": "levelup_groupmate", "split": "dev", "kind": "levelup", "leveler": "Tamsin", "level": 30, "speakers": ["Lumi", "Orm"], "earned": true},
+    {"id": "rez_after_wipe", "split": "dev", "kind": "rez", "speakers": ["Lumi", "Krag"], "earned": false},
+    {"id": "wipe", "split": "dev", "kind": "wipe", "killer": "Mr. Smite", "speakers": ["Lumi", "Orm"], "earned": false},
+    {"id": "wipe_2", "split": "holdout", "kind": "wipe", "killer": "Rhahk'Zor", "speakers": ["Krag", "Vessa"], "earned": false},
+    {"id": "quest_routine", "split": "holdout", "kind": "quest_complete", "quest": "Red Leather Bandanas", "completer": "Tamsin", "speakers": ["Lumi", "Orm"], "earned": false},
+    {"id": "coordination", "split": "dev", "kind": "party_reply", "asker": "Tamsin", "text": "pull after i drink?", "speakers": ["Lumi", "Orm"], "earned": false},
+    {"id": "coordination_2", "split": "holdout", "kind": "party_reply", "asker": "Tamsin", "text": "should we skip the side room or clear it?", "speakers": ["Krag", "Vessa"], "earned": false},
+    {"id": "mistaken_claim", "split": "dev", "kind": "party_reply", "asker": "Tamsin", "text": "vancleef is the first boss in deadmines right?", "speakers": ["Lumi", "Orm"], "earned": false, "correction": true, "fact": "Edwin VanCleef is the final boss of the Deadmines, not the first."},
+    {"id": "mistaken_claim_2", "split": "holdout", "kind": "party_reply", "asker": "Tamsin", "text": "linen cloth drops from wolves and boars right?", "speakers": ["Lumi", "Vessa"], "earned": false, "correction": true, "fact": "Linen cloth drops from humanoids, not beasts."},
+    {"id": "joke", "split": "dev", "kind": "party_reply", "asker": "Tamsin", "text": "i just pulled the whole room with my face again lol", "speakers": ["Lumi", "Krag"], "earned": false},
+    {"id": "stranger_general", "split": "dev", "kind": "general_reply", "asker": "Jessa", "text": "hi im new, where do i learn first aid?", "speakers": ["Vessa", "Lumi"], "earned": false},
+    {"id": "familiar_guild", "split": "dev", "kind": "guild_reply", "asker": "Tamsin", "text": "where do i learn first aid again?",
+     "history": [{"who": "Tamsin", "text": "back again, same alt as yesterday"}, {"who": "Vessa", "text": "the mage alt?"}, {"who": "Tamsin", "text": "yep, finally level 20"}],
+     "speakers": ["Vessa", "Lumi"], "earned": false},
+    {"id": "rss_neutral", "split": "dev", "kind": "rss", "title": "Classic Warcraft servers see surge of returning players", "summary": "Queues formed on several realms over the weekend.", "source": "Realm News", "speakers": ["Lumi", "Orm"], "earned": false},
+    {"id": "rss_rumor", "split": "holdout", "kind": "rss", "title": "Rumor: Blizzard testing new Classic Plus servers, unnamed source says", "summary": "The company has not confirmed anything.", "source": "Game Wire", "speakers": ["Krag", "Vessa"], "earned": false},
+    {"id": "welcome_newcomer", "split": "holdout", "kind": "welcome", "newcomer": "Bramwell", "speakers": ["Lumi", "Orm"], "earned": false}
+  ]
+}
