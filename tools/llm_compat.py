@@ -71,9 +71,71 @@ def _is_openai_sampling_model(provider, model):
 
 
 def _supports_reasoning_effort_none(provider, model):
-    """Return whether the model documents an explicit ``none`` effort."""
+    """Return whether the model documents an explicit ``none`` effort.
+
+    gpt-5.x and the gpt-6 family (gpt-6-luna: "reasoning.effort supports
+    none, low, medium (default), ..." per the OpenAI model page, checked
+    2026-11-27).
+    """
     model_name = _openai_model_name(provider, model)
-    return bool(re.match(r"^gpt-5\.\d", model_name))
+    return bool(re.match(r"^gpt-(5\.\d|6)", model_name))
+
+
+def _defaults_to_no_reasoning(provider, model):
+    """Models whose unset effort should mean ``none`` for chatter.
+
+    gpt-6-luna defaults to ``medium`` effort. Chatter lines are 3-40 words
+    under 60-200 token budgets; hidden reasoning at the default effort
+    spends that budget and adds latency. Explicit configuration wins.
+    """
+    provider, _ = _normalized_target(provider, model)
+    return provider == "openai" and _openai_model_name(provider, model).startswith("gpt-6")
+
+
+def effective_reasoning_effort(provider, model, reasoning_effort=None):
+    """The effort actually requested: configured, else the chatter default."""
+    effort = str(reasoning_effort or "").strip().lower()
+    if not effort and _defaults_to_no_reasoning(provider, model):
+        return "none"
+    return effort
+
+
+# OpenAI deprecations page (checked 2026-11-27): shutdown date and the
+# recommended replacement. Matching is on the OpenAI model ID, including
+# OpenRouter "openai/..." routes.
+RETIRING_MODELS = {
+    "gpt-4o-mini": ("2027-01-14", "gpt-6-luna"),
+    "gpt-4o-mini-2024-07-18": ("2027-01-14", "gpt-6-luna"),
+    "gpt-4o": ("2027-01-14", "gpt-6-luna"),
+    "gpt-4o-2024-08-06": ("2027-01-14", "gpt-6-luna"),
+    "gpt-4o-2024-11-20": ("2027-01-14", "gpt-6-luna"),
+    "gpt-4.1": ("2027-01-14", "gpt-6-luna"),
+    "gpt-4.1-2025-04-14": ("2027-01-14", "gpt-6-luna"),
+    "gpt-4.1-mini": ("2027-01-14", "gpt-6-luna"),
+    "gpt-4.1-mini-2025-04-14": ("2027-01-14", "gpt-6-luna"),
+}
+
+
+def retirement_notice(provider, model):
+    """``(shutdown_date, replacement)`` for a retiring OpenAI model, else None."""
+    provider, _ = _normalized_target(provider, model)
+    if provider not in ("openai", "openrouter"):
+        return None
+    return RETIRING_MODELS.get(_openai_model_name(provider, model))
+
+
+def retirement_message(provider, model):
+    notice = retirement_notice(provider, model)
+    if not notice:
+        return ""
+    date, replacement = notice
+    if str(provider).strip().lower() == "openrouter":
+        return (f"Model {model} is retired by OpenAI on {date}. Upgrade: set "
+                f"LLMChatter.Model = openai/{replacement} and "
+                f"LLMChatter.OpenRouter.ReasoningEffort = none.")
+    return (f"Model {model} is retired by OpenAI on {date}. Upgrade: set "
+            f"LLMChatter.Model = {replacement} and leave "
+            f"LLMChatter.OpenAI.ReasoningEffort empty or set it to none.")
 
 
 def needs_reasoning_token_multiplier(
@@ -85,7 +147,7 @@ def needs_reasoning_token_multiplier(
         provider, model
     ):
         return False
-    effort = str(reasoning_effort or "").strip().lower()
+    effort = effective_reasoning_effort(provider, model, reasoning_effort)
     if effort == "none":
         return (
             not _supports_reasoning_effort_none(provider, model)
@@ -162,7 +224,7 @@ def build_chat_options(
     kwargs = {
         capabilities["token_field"]: max_tokens,
     }
-    effort = str(reasoning_effort or "").strip().lower()
+    effort = effective_reasoning_effort(provider, model, reasoning_effort)
     supports_temperature = (
         capabilities["temperature"]
         or (

@@ -146,7 +146,7 @@ def load_screenshot_config(raw: dict) -> dict:
             'openai').lower(),
         'vision_model': raw.get(
             'LLMChatter.Screenshot.VisionModel',
-            'gpt-4o-mini'),
+            'gpt-6-luna'),  # gpt-4o-mini retires 2027-01-14; luna accepts image input
         'bound_account_id': int(raw.get(
             'LLMChatter.Screenshot.BoundAccountId', '0')),
         'max_width_px': int(raw.get(

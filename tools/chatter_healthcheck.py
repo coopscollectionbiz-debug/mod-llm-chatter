@@ -657,6 +657,23 @@ def _check_llm_probe(config):
 # =====================================================================
 # Orchestration
 # =====================================================================
+def _check_model_lifecycle(config):
+    """Warn when the configured model is on OpenAI's retirement list."""
+    provider = config.get('LLMChatter.Provider', 'anthropic').strip().lower()
+    model = _resolved_model(config, provider)
+    from llm_compat import describe_model_compatibility, retirement_message
+    message = retirement_message(provider, model)
+    if message:
+        return _result('model_lifecycle', 'LLM model lifecycle', 'warn', message,
+                       'See CHATTER-2.0-DEPLOYMENT.md, provider migration.')
+    detail = ''
+    if provider == 'openai':
+        effort = config.get('LLMChatter.OpenAI.ReasoningEffort', '')
+        detail = ' (' + describe_model_compatibility(provider, model, effort) + ')'
+    return _result('model_lifecycle', 'LLM model lifecycle', 'pass',
+                   f"{provider} {model} is not on the known retirement list{detail}.")
+
+
 def run_all_checks(config, *, do_llm_probe=True):
     """Run all checks in order, return list of result dicts."""
     config_path = config.get('__healthcheck_config_path__', '')
@@ -664,6 +681,7 @@ def run_all_checks(config, *, do_llm_probe=True):
     results.append(_check_config_file(config, config_path))
     results.append(_check_module_enabled(config))
     results.append(_check_provider_config(config))
+    results.append(_check_model_lifecycle(config))
 
     db_result = _check_database(config)
     results.append(db_result)

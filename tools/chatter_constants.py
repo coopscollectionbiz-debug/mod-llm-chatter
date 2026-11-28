@@ -2837,7 +2837,10 @@ RP_LENGTH_HINTS = [
 # configured. Used by quick_llm_analyze() auto-
 # selection and as config fallbacks.
 DEFAULT_ANTHROPIC_MODEL = 'claude-haiku-4-5-20251001'
-DEFAULT_OPENAI_MODEL = 'gpt-4o-mini'
+# gpt-4o-mini (gpt-4o-mini-2024-07-18) is shut down by OpenAI on 2027-01-14;
+# gpt-6-luna is the documented replacement. Only installs that leave
+# LLMChatter.Model unset use this default; explicit IDs are never rewritten.
+DEFAULT_OPENAI_MODEL = 'gpt-6-luna'
 DEFAULT_GOOGLE_MODEL = 'gemini-3.1-flash-lite'
 DEFAULT_OPENROUTER_MODEL = 'openai/gpt-4o-mini'
 GOOGLE_OPENAI_BASE_URL = (

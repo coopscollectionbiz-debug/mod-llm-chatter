@@ -280,8 +280,12 @@ LLMChatter.Provider = anthropic
 #
 #       OpenAI models:
 #         gpt-5.6-luna (fast, low cost, reasoning configurable)
-#         gpt-4o-mini (fast, cheap)
-#         gpt-4o (balanced)
+#         gpt-6-luna (recommended; low cost, reasoning configurable,
+#           sent with ReasoningEffort = none unless you set it)
+#         gpt-5.6-luna (fast, low cost, reasoning configurable)
+#         gpt-4o-mini, gpt-4o, gpt-4.1, gpt-4.1-mini: shut down by OpenAI
+#           on 2027-01-14. Still accepted until then; startup and the
+#           healthcheck warn. Upgrade: Model = gpt-6-luna.
 #
 #       Google Gemini models:
 #         gemini-3.1-flash-lite (fastest, cheap, tested)
@@ -3095,13 +3099,14 @@ LLMChatter.Screenshot.VisionProvider = openai
 #       Vision model used for screenshot analysis.
 #       Format: an exact vision-capable API model ID with no quotes. Use a
 #       vendor/model slug when VisionProvider is openrouter.
-#       Recommended: gpt-4o-mini (fast and inexpensive)
+#       Recommended: gpt-6-luna (image input, low cost). gpt-4o-mini is
+#       shut down by OpenAI on 2027-01-14.
 #       Alternatives: claude-haiku-4-5-20251001,
 #       gemini-3.1-flash-lite, gemini-2.5-flash,
 #       anthropic/claude-haiku-4.5 (OpenRouter)
-#       Default: gpt-4o-mini
+#       Default: gpt-6-luna
 #
-LLMChatter.Screenshot.VisionModel = gpt-4o-mini
+LLMChatter.Screenshot.VisionModel = gpt-6-luna
 
 #
 #   LLMChatter.Screenshot.ConversationChance

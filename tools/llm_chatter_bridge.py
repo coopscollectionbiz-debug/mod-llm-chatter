@@ -1527,6 +1527,15 @@ def main():
         f"  Model: "
         f"{config.get('LLMChatter.Model', '(default)')}"
     )
+    try:
+        from chatter_llm import resolve_model
+        from llm_compat import retirement_message
+        _provider = config.get('LLMChatter.Provider', 'anthropic').lower()
+        _retire = retirement_message(_provider, resolve_model(config.get('LLMChatter.Model', '')))
+        if _retire:
+            logger.warning("  %s", _retire)
+    except Exception:
+        pass
     logger.info(
         f"  ChatterMode: "
         f"{config.get('LLMChatter.ChatterMode', 'normal')}"

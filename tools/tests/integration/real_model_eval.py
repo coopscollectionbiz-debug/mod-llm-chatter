@@ -16,7 +16,7 @@ Paid requests are never made by default. Running for real requires BOTH:
   CHATTER_EVAL_API_KEY        in the environment (never read from config files).
 
 Without them it writes the prompt set and a dry-run report only.
-Usage: python real_model_eval.py --out eval_out [--runs 3] [--provider openai --model gpt-4o-mini]
+Usage: python real_model_eval.py --out eval_out [--runs 3] [--provider openai --model gpt-6-luna] [--reasoning-effort none]
 """
 
 import argparse
@@ -168,7 +168,8 @@ def main():
     parser.add_argument('--out', default='eval_out')
     parser.add_argument('--runs', type=int, default=3)
     parser.add_argument('--provider', default='openai')
-    parser.add_argument('--model', default='gpt-4o-mini')
+    parser.add_argument('--model', default='gpt-6-luna')
+    parser.add_argument('--reasoning-effort', default='', help="OpenAI ReasoningEffort ('' = module default)")
     parser.add_argument('--authorize-paid-requests', action='store_true')
     parser.add_argument('--max-requests', type=int, default=42, help='hard cap on paid requests')
     parser.add_argument('--only', default='', help='comma list: scenario labels or input substrings')
@@ -220,6 +221,8 @@ def main():
                 'openrouter': 'OpenRouter'}[args.provider.lower()]
     config = {'LLMChatter.Provider': args.provider, 'LLMChatter.Model': args.model,
               f'LLMChatter.{key_name}.ApiKey': key, **BASE_CONFIG}
+    if args.reasoning_effort:
+        config['LLMChatter.OpenAI.ReasoningEffort'] = args.reasoning_effort
     import chatter_surfaces
     chatter_surfaces.configure(config)
     client = get_llm_client(config)

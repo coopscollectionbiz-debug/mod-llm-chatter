@@ -317,8 +317,13 @@ def resolve_model(model_name: str) -> str:
     normalized = (model_name or '').strip()
     aliases = {
         'haiku': DEFAULT_ANTHROPIC_MODEL,
-        'gpt4o-mini': DEFAULT_OPENAI_MODEL,
-        'gpt-4o-mini': DEFAULT_OPENAI_MODEL,
+        # An explicit gpt-4o-mini stays gpt-4o-mini: the default moved to
+        # gpt-6-luna, and a silent switch would also change reasoning and
+        # token behaviour. Startup and the healthcheck warn instead.
+        'gpt4o-mini': 'gpt-4o-mini',
+        'gpt-4o-mini': 'gpt-4o-mini',
+        'luna': DEFAULT_OPENAI_MODEL,
+        'gpt6-luna': DEFAULT_OPENAI_MODEL,
         'openrouter-auto': 'openrouter/auto',
         'google-2.5-flash': 'gemini-2.5-flash',
         'google2.5-flash': 'gemini-2.5-flash',

@@ -271,9 +271,9 @@ LLMChatter.EvalLog.Compress = 1
 #     LLMChatter.Model = claude-haiku-4-5-20251001
 #     LLMChatter.Anthropic.ApiKey = sk-ant-xxxxx
 #
-#   Cloud (OpenAI GPT-5.6 Luna - fast, low-cost reasoning model):
+#   Cloud (OpenAI GPT-6 Luna - low-cost reasoning model, replaces gpt-4o-mini):
 #     LLMChatter.Provider = openai
-#     LLMChatter.Model = gpt-5.6-luna
+#     LLMChatter.Model = gpt-6-luna
 #     LLMChatter.OpenAI.ApiKey = sk-xxxxx
 #     LLMChatter.OpenAI.ReasoningEffort = none
 #
@@ -323,8 +323,12 @@ LLMChatter.Provider = anthropic
 #
 #       OpenAI models:
 #         gpt-5.6-luna (fast, low cost, reasoning configurable)
-#         gpt-4o-mini (fast, cheap)
-#         gpt-4o (balanced)
+#         gpt-6-luna (recommended; low cost, reasoning configurable,
+#           sent with ReasoningEffort = none unless you set it)
+#         gpt-5.6-luna (fast, low cost, reasoning configurable)
+#         gpt-4o-mini, gpt-4o, gpt-4.1, gpt-4.1-mini: shut down by OpenAI
+#           on 2027-01-14. Still accepted until then; startup and the
+#           healthcheck warn. Upgrade: Model = gpt-6-luna.
 #
 #       Google Gemini models:
 #         gemini-3.1-flash-lite (fastest, cheap, tested)
@@ -371,7 +375,10 @@ LLMChatter.OpenAI.ApiKey = sk-xxxxx
 #       Reasoning effort for modern OpenAI models.
 #       Format: none, low, medium, high, xhigh, or max; support varies by
 #       model. Leave empty for the model default.
-#       Use "none" for low-latency, short-form chatter.
+#       Use "none" for low-latency, short-form chatter. For the gpt-6
+#       family an empty value is sent as "none" (gpt-6-luna would
+#       otherwise default to medium and spend the short output budgets
+#       on hidden reasoning).
 #       Ignored for non-reasoning models. If a reasoning model rejects the
 #       selected value, the bridge retries safely without it and remembers
 #       that correction for the rest of the process.
@@ -3539,13 +3546,14 @@ LLMChatter.Screenshot.VisionProvider = openai
 #       Vision model used for screenshot analysis.
 #       Format: an exact vision-capable API model ID with no quotes. Use a
 #       vendor/model slug when VisionProvider is openrouter.
-#       Recommended: gpt-4o-mini (fast and inexpensive)
+#       Recommended: gpt-6-luna (image input, low cost). gpt-4o-mini is
+#       shut down by OpenAI on 2027-01-14.
 #       Alternatives: claude-haiku-4-5-20251001,
 #       gemini-3.1-flash-lite, gemini-2.5-flash,
 #       anthropic/claude-haiku-4.5 (OpenRouter)
-#       Default: gpt-4o-mini
+#       Default: gpt-6-luna
 #
-LLMChatter.Screenshot.VisionModel = gpt-4o-mini
+LLMChatter.Screenshot.VisionModel = gpt-6-luna
 
 #
 #   LLMChatter.Screenshot.ConversationChance
