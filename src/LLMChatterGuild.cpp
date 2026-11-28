@@ -259,6 +259,40 @@ void CancelSupersededGuildReplies(
         sessionId, turnId);
 }
 
+// Another human's newer Guild line means the moment passed or someone already
+// answered: bot replies still queued for other players' turns in this guild
+// are dropped (guild replies wait 8-20 s, long enough for a human to answer).
+void CancelGuildRepliesSupersededByHuman(
+    uint32 guildId, uint32 playerGuid)
+{
+    CharacterDatabase.DirectExecute(
+        "UPDATE llm_chatter_messages m "
+        "JOIN llm_chatter_events e "
+        "ON e.id = m.event_id "
+        "SET m.delivered = 1, "
+        "m.delivered_at = NOW(), "
+        "m.drop_reason = 'guild_superseded_by_human' "
+        "WHERE m.delivered = 0 "
+        "AND e.event_type = 'guild_player_message' "
+        "AND CAST(JSON_UNQUOTE(JSON_EXTRACT("
+        "e.extra_data, '$.guild_id')) AS UNSIGNED) = {} "
+        "AND CAST(JSON_UNQUOTE(JSON_EXTRACT("
+        "e.extra_data, '$.player_guid')) AS UNSIGNED) <> {}",
+        guildId, playerGuid);
+
+    CharacterDatabase.DirectExecute(
+        "UPDATE llm_chatter_events "
+        "SET status = 'skipped', "
+        "processed_at = NOW() "
+        "WHERE event_type = 'guild_player_message' "
+        "AND status = 'pending' "
+        "AND CAST(JSON_UNQUOTE(JSON_EXTRACT("
+        "extra_data, '$.guild_id')) AS UNSIGNED) = {} "
+        "AND CAST(JSON_UNQUOTE(JSON_EXTRACT("
+        "extra_data, '$.player_guid')) AS UNSIGNED) <> {}",
+        guildId, playerGuid);
+}
+
 bool ContainsNameWithBoundary(
     std::string const& message,
     std::string const& name)
@@ -456,6 +490,9 @@ void HandleGuildPlayerMessage(
 
     CancelSupersededGuildReplies(
         sessionId, turnId);
+    CancelGuildRepliesSupersededByHuman(
+        player->GetGuildId(),
+        player->GetGUID().GetCounter());
 
     uint32 guildId = player->GetGuildId();
     NoteGuildPlayerInteraction(guildId);

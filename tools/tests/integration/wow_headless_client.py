@@ -34,6 +34,7 @@ CMSG_CHAR_ENUM = 0x037
 SMSG_CHAR_ENUM = 0x03B
 CMSG_PLAYER_LOGIN = 0x03D
 CMSG_GROUP_INVITE = 0x06E
+CMSG_GROUP_RAID_CONVERT = 0x28E
 SMSG_GROUP_INVITE = 0x06F
 CMSG_MESSAGECHAT = 0x095
 SMSG_MESSAGECHAT = 0x096
@@ -346,6 +347,9 @@ class WorldClient:
 
     def invite(self, name):
         self.send(CMSG_GROUP_INVITE, name.encode() + b'\x00' + struct.pack('<I', 0))
+
+    def raid_convert(self):
+        self.send(CMSG_GROUP_RAID_CONVERT)
 
     def wait_chat(self, predicate, timeout):
         """First chat line matching ``predicate`` within ``timeout`` seconds, else None."""

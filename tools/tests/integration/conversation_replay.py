@@ -594,7 +594,7 @@ def main():
     sys.path.insert(0, str(Path(args.tools).resolve()))
     sys.path.append(str(HERE))
     import logging
-    logging.basicConfig(level=logging.WARNING)
+    logging.basicConfig(level=getattr(logging, os.environ.get("REPLAY_LOG", "WARNING")))
     roster, windows = load()
     windows = [w for w in windows if args.split == 'all' or w['split'] == args.split]
     if args.only:

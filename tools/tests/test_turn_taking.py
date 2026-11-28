@@ -202,3 +202,15 @@ def test_responsive_reply_waits_at_most_two_seconds_for_bot_chatter():
     # Free party: the reply goes at its own delay.
     db = _PacingDB(now_ts=1000.0, next_ts=990.0)
     assert reserve_party_slot(db, cfg, 7, 3.0, 'responsive', 'bot_group_player_msg') == 3
+
+
+def test_guild_reply_is_dropped_when_another_human_speaks_first():
+    guild = (TOOLS.parent / 'src' / 'LLMChatterGuild.cpp').read_text(encoding='utf-8')
+    body = guild[guild.index('void CancelGuildRepliesSupersededByHuman'):]
+    body = body[:body.index('\n}\n')]
+    # Other players' queued replies and pending turns in the same guild only.
+    assert "drop_reason = 'guild_superseded_by_human'" in body
+    assert "'$.guild_id')) AS UNSIGNED) = {}" in body and "'$.player_guid')) AS UNSIGNED) <> {}" in body
+    handler = guild[guild.index('void HandleGuildPlayerMessage'):]
+    assert handler.index('StorePlayerGuildLine(player, message);') < handler.index(
+        'CancelGuildRepliesSupersededByHuman(')
