@@ -2666,6 +2666,15 @@ LLMChatter.Dialogue.MaxTokens = 160
 LLMChatter.Dialogue.FallbackEnable = 1
 
 #
+#   LLMChatter.Dialogue.DeliveryMarginSeconds [BRIDGE]
+#       Description: Reactive replies (Party, whisper) use a typing delay of
+#                    1-6 s fitted to the time left before the reply's
+#                    deadline, minus this margin for pickup and delivery.
+#       Default:     2.5
+#
+LLMChatter.Dialogue.DeliveryMarginSeconds = 2.5
+
+#
 #   LLMChatter.Context.LiveStateEnable [WORLD][BRIDGE]
 #       Capture Party-visible live state (alive, combat, health, power, map,
 #       instance, phase) of the turn's eligible responders at ingress, and
@@ -3099,6 +3108,16 @@ LLMChatter.PartyGate.PreLLMDeferThresholdSeconds = 4
 #       Default: 45
 #
 LLMChatter.PartyGate.MaxFillerDelaySeconds = 45
+
+#
+#   LLMChatter.PartyGate.MaxResponsiveWaitSeconds
+#       Description: Longest a reply to a player waits behind bot chatter
+#                    that already booked the party's next slot. Reactive
+#                    replies expire 12 s after the player spoke; waiting
+#                    for filler made them miss it.
+#       Default:     2
+#
+LLMChatter.PartyGate.MaxResponsiveWaitSeconds = 2
 
 #
 #   LLMChatter.PartyGate.DebugLog

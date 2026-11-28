@@ -67,10 +67,23 @@ Keep provider, model, temperature, timeouts and retries **unchanged** in the sam
      - `skipped.llm.reply.*`;
      - cost on the OpenAI dashboard.
 - **Rollback.** Set `LLMChatter.Model = gpt-4o-mini` and restart the bridge; this works until 2027-01-14. After that date, the rollback is `LLMChatter.Provider = anthropic` with `claude-haiku-4-5-20251001` (needs a key), or `LLMChatter.Enable = 0`.
-- **Not verified.**
-  - Whether the real endpoint accepts `temperature` with effort `none`. If it doesn't, the bridge drops it once and remembers.
-  - Real latency, output length and refusal shape.
+- **Verified 2026-11-28 (paid, synthetic content).**
+  - **Request contract.** The real endpoint accepts `max_completion_tokens`, `temperature=0.8` and `reasoning_effort=none`:
+    - no compatibility retry;
+    - finish_reason `stop` and 0 reasoning tokens on every request.
+  - **Direct smoke test.** 14 requests: p50 884 ms, p95 1.21 s, average 31 characters.
+  - **Through the staging bridge and game client.** 20 requests: p50 0.96 s, p95 1.53 s.
+  - **Reply timing.** Party replies reach the client 4–8 s after the player's line, inside the 12 s expiry, with this branch's deadline-aware delay.
+  - **Cost.** About $0.0001 per request at $0.10 / $0.50 per 1M tokens.
+- **Compatibility fix this needs (in this branch).**
+  - gpt-6-luna often ignores the JSON-only instruction. It answers in plain text and sometimes appends `{"emote":…,"action":…}`.
+  - Before `chatter_text.parse_single_response` learnt these shapes, 19% of replayed group lines showed raw `"emote":…` in chat.
+  - Never switch the model on a build without that parser.
+  - A rare reply narrates its own format ("JSON? wait output must…"); `check_reply` discards it (`meta_leak`).
+- **Still not verified.**
   - OpenRouter's `openai/gpt-6-luna` route (`DEFAULT_OPENROUTER_MODEL` is unchanged).
+  - Production-scale latency under load.
+  - The occasional empty generation: 3 in about 194 replay calls.
 
 ## 3. Schema migration
 
@@ -88,7 +101,7 @@ Take these before deploying:
 
 ## 5. Compatibility checks before rollout
 
-1. **Test suite.** Run `python -m pytest tools/tests -q` on the target host. Expected: **682 passed, 4 skipped** (the 4 run against a disposable MySQL on 3337).
+1. **Test suite.** Run `python -m pytest tools/tests -q` on the target host. Expected: **713 passed, 4 skipped** (the 4 run against a disposable MySQL on 3337).
 2. **Schema.** After the migration, confirm the `claim_json` column and the `bot_player_whisper` ENUM value exist.
 3. **Legacy dry run.** With `Dialogue.Pipeline=1` and `Whisper.Enable=0`, behaviour must match Patch 1.
 4. **Playerbots commands** (with the Playerbots branch):
