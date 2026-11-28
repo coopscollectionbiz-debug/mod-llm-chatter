@@ -738,6 +738,28 @@ LLMChatter.RaidChatter.Enable = 1
 LLMChatter.ZoneIntrusion.Enable = 1
 
 #
+#   LLMChatter.GroupChatter.GreetingsPerMinute
+#       Most bots that greet one group per minute. Bots that join after
+#       the limit join quietly (no greeting, welcome, composition comment
+#       or farewell). Real groups forming rarely all say hello; production
+#       saw up to 18 greetings at once when a raid formed.
+#       Format: whole number; 0 disables the limit.
+#       Default: 3
+#       [BRIDGE]
+#
+LLMChatter.GroupChatter.GreetingsPerMinute = 3
+
+#
+#   LLMChatter.GroupChatter.CalloutsPer10s
+#       Most live low-health / out-of-mana callouts per group in 10
+#       seconds. Extra events are skipped before any model call.
+#       Format: whole number; 0 disables the limit.
+#       Default: 2
+#       [BRIDGE]
+#
+LLMChatter.GroupChatter.CalloutsPer10s = 2
+
+#
 #   LLMChatter.GroupChatter.PreCacheEnable
 #       Master toggle for pre-cached instant reactions.
 #       When enabled, combat-time reactions are served
