@@ -15,6 +15,9 @@ def is_roleplay(mode: str) -> bool:
     return normalize_chatter_mode(mode) == 'roleplay'
 
 
+TONE_COLUMN_CHARS = 120
+
+
 def resolve_player_personality(
     name: str,
     traits=None,
@@ -34,8 +37,18 @@ def resolve_player_personality(
     # Production review: 12% of prompts read "sarcastic, sarcastic, reserved"
     # when the archetype itself was sarcastic/talkative.
     traits = list(dict.fromkeys(traits))
+    for spare in ('plainspoken', 'steady', 'dry'):  # callers index three traits
+        if len(traits) >= 3:
+            break
+        if spare not in traits:
+            traits.append(spare)
     tone = '; '.join(profile[k] for k in (
         'capitalization', 'punctuation', 'abbreviations', 'message_length', 'humor'))
+    if len(tone) > TONE_COLUMN_CHARS:
+        # Stored in VARCHAR(120) columns; the joined profile reaches 132
+        # chars (production: 14 DataError failures in assign_bot_traits, so
+        # those bots got no traits, greeting or farewell).
+        tone = tone[:TONE_COLUMN_CHARS].rsplit(';', 1)[0].strip()
     return traits, tone
 
 

@@ -1102,7 +1102,11 @@ def get_dungeon_bosses(
     try:
         cursor = db.cursor(dictionary=True)
         entry_col = get_creature_entry_column(db)
+        # The UNION is wrapped so ORDER BY applies to the result: MySQL 8
+        # rejects a table alias in a global ORDER clause (production: 8
+        # failures, so dungeon prompts had no boss names).
         cursor.execute(f"""
+            SELECT name FROM (
             SELECT ct.name AS name
             FROM acore_world.creature_template ct
             JOIN acore_world.creature c
@@ -1123,7 +1127,8 @@ def get_dungeon_bosses(
                      OR ct.CreatureImmunitiesId > 0)
             GROUP BY ct.entry, ct.name, ct.`rank`
             HAVING ct.`rank` = 3 OR COUNT(*) = 1
-            ORDER BY ct.name
+            ) AS bosses
+            ORDER BY name
         """, (map_id, map_id))
         bosses = [
             row['name']

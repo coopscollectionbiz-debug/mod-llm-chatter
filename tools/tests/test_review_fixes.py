@@ -142,3 +142,46 @@ def test_precache_anti_repetition_is_group_wide():
     sql, params = cursor.execute.call_args[0]
     assert 'bot_guid = %s' not in sql.split('ORDER BY')[0]  # not filtered to this bot
     assert 'LIMIT 8' in sql and params == (4, 'combat_pull', 7)
+
+
+# -- production bridge-journal bugs (Nov 20-27) ------------------------------------
+
+def test_world_event_prompt_accepts_bot_name_rows():
+    """64 KeyError: 'name' tracebacks: weather/day-night/holiday/transport events never spoke."""
+    from chatter_prompts import build_event_statement_prompt
+    row = {'bot1_name': 'Brannoc', 'bot1_guid': 9001, 'bot1_race': 'Dwarf', 'bot1_class': 'Warrior',
+           'bot1_level': 30}
+    prompt = build_event_statement_prompt(row, 'Rain starts falling over Dun Morogh.', 'weather_change',
+                                          zone_name='Dun Morogh', config={'LLMChatter.ChatterMode': 'normal'})
+    text = str(getattr(prompt, 'user_prompt', prompt))
+    assert 'Brannoc' in text
+
+
+def test_normal_mode_tone_fits_its_column_and_three_traits_remain():
+    """14 DataError 'Data too long for column tone' failures: those bots got no traits."""
+    from chatter_mode import TONE_COLUMN_CHARS, resolve_player_personality
+    for guid in range(1, 3000):
+        traits, tone = resolve_player_personality(f'Bot{guid}', guid=guid)
+        assert len(tone) <= TONE_COLUMN_CHARS and len(traits) == 3 and len(set(traits)) == 3
+
+
+def test_precache_state_callouts_forbid_numbers():
+    """65 precache replies were discarded as invented_self_stat (paid, never used)."""
+    from chatter_group_prompts import build_precache_state_prompt
+    for state in ('low_health', 'oom'):
+        prompt = build_precache_state_prompt(state, 'Brannoc', 'Dwarf', 'Priest', 30, ['blunt'], None, None,
+                                             role='healer', recent_cached=[], mode='normal')
+        assert 'No numbers or percentages' in str(getattr(prompt, 'user_prompt', prompt))
+
+
+def test_dungeon_boss_query_orders_outside_the_union():
+    """8 'Table ct ... cannot be used in global ORDER clause' failures on MySQL 8."""
+    import chatter_shared as shared
+    db = MagicMock()
+    cursor = db.cursor.return_value
+    cursor.fetchall.return_value = [{'name': 'Edwin VanCleef'}]
+    shared._dungeon_boss_cache.pop(36, None)
+    assert shared.get_dungeon_bosses(db, 36) == ['Edwin VanCleef']
+    sql = cursor.execute.call_args[0][0]
+    assert 'ORDER BY ct.name' not in sql and ') AS bosses' in sql and sql.rstrip().endswith('ORDER BY name')
+    shared._dungeon_boss_cache.pop(36, None)

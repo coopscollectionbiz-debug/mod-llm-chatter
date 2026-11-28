@@ -312,7 +312,12 @@ def player_prompt(builder):
         speakers = values.get('bots') or [values.get('bot') or values.get('reactor')]
         if not any(speakers) and values.get('bot_name'):
             speakers = [{'name': values['bot_name'], 'guid': values.get('bot_guid')}]
-        speakers = [b for b in speakers if isinstance(b, dict) and not b.get('is_npc')]
+        # World-event rows carry bot_name, not name (production: 64 KeyError
+        # tracebacks Nov 20-27 on weather/day-night/holiday/transport events).
+        speakers = [dict(b, name=b.get('name') or b.get('bot_name') or b.get('bot1_name'),
+                         guid=b.get('guid') or b.get('bot_guid') or b.get('bot1_guid'))
+                    for b in speakers if isinstance(b, dict) and not b.get('is_npc')]
+        speakers = [b for b in speakers if b['name']]
         instructions = [profile_instruction(b['name'], b.get('guid') or b.get('bot_guid')) for b in speakers]
         # Old session traits/tones may have been edited by the RP command. Never
         # pass those to normal-mode builders. RP identity rows remain untouched.

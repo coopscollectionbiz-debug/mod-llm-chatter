@@ -3472,6 +3472,8 @@ def build_precache_state_prompt(
             "healing!\", \"I'm going down!\")\n"
             "- Do NOT use any placeholders or "
             "names\n"
+            "- No numbers or percentages: this "
+            "line is reused later at any health\n"
         )
     elif state_type == 'oom':
         # NOTE: Non-mana classes (Warrior, Rogue, DK)
@@ -3489,6 +3491,8 @@ def build_precache_state_prompt(
             "drink\", \"No mana left!\")\n"
             "- Do NOT use any placeholders or "
             "names\n"
+            "- No numbers or percentages: this "
+            "line is reused later at any mana\n"
         )
     elif state_type == 'aggro_loss':
         prompt += (
