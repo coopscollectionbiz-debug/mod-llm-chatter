@@ -78,7 +78,21 @@ def voice_line(profile):
         success = 'barely comments on wins'
     helping = ('answers questions when it knows' if p.get('helpfulness', 50) >= 45
                else 'answers only what is asked, minimally')
-    return f"Voice: {', '.join(habits)}; {failure}; {success}; {helping}."
+    # Others' wins and plans: the profile said nothing here, and gpt-4o-mini
+    # filled the gap with compliments and "sounds good" from every profile.
+    if level('friendliness') == 'low':
+        praise = 'rarely compliments anyone'
+    elif level('friendliness') == 'high':
+        praise = 'warm when something earns it'
+    else:
+        praise = 'compliments only real wins, briefly'
+    if level('agreeableness') == 'low':
+        agreeing = 'says so when it disagrees'
+    elif level('agreeableness') == 'high':
+        agreeing = 'goes along easily but keeps its own opinions'
+    else:
+        agreeing = 'agrees only when it actually agrees'
+    return f"Voice: {', '.join(habits)}; {failure}; {success}; {praise}; {agreeing}; {helping}."
 
 
 def pick_length(message, intents=()):

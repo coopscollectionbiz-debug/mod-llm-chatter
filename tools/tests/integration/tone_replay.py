@@ -41,6 +41,7 @@ def main():
     parser.add_argument('--samples', type=int, default=3)
     parser.add_argument('--out', required=True)
     parser.add_argument('--max-requests', type=int, default=150)
+    parser.add_argument('--only', default='')
     args = parser.parse_args()
     sys.path.insert(0, str(Path(args.tools).resolve()))
     sys.path.append(str(HERE))
@@ -86,10 +87,11 @@ def main():
                                action=parsed.get('action')) or ''
 
     traits = ['steady', 'plainspoken', 'dry']  # replaced by the profile adapter in normal mode
-    windows = [w for w in data['windows'] if args.split == 'all' or w['split'] == args.split]
+    windows = [w for w in data['windows'] if (args.split == 'all' or w['split'] == args.split)
+               and (not args.only or w['id'] in args.only.split(','))]
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    path = out / f'{args.rev}-{args.model}-{args.split}.jsonl'
+    path = out / f'{args.rev}-{args.model}-{args.split}{"-" + str(len(windows)) + "w" if args.only else ""}.jsonl'
     with open(path, 'w', encoding='utf-8') as handle:
         for window in windows:
             for name in window['speakers']:
