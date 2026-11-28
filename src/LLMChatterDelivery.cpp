@@ -1193,7 +1193,17 @@ static DeliveryOutcome DeliverRow(
                                 if (!bot->IsInChannel(
                                         ch))
                                     continue;
-
+                                // Bot-initiated General lines (ambient talk, RSS
+                                // topics, follow-ups) give the floor to humans
+                                // who spoke in this channel moments ago.
+                                if (ReactiveHumanSpokeWithin(
+                                        GeneralReactiveAudience(bot, ch->GetName()),
+                                        sLLMChatterConfig->_generalAmbientQuietSeconds))
+                                {
+                                    botUnavailable = true;
+                                    dropReason = "general_ambient_audience_busy";
+                                    break;
+                                }
                                 if (!withinDeadline())
                                     return DeliveryOutcome::Expired;
                                 ch->Say(

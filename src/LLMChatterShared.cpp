@@ -2799,6 +2799,7 @@ std::mutex ReactiveGroupMutex;
 std::unordered_map<uint32, uint64> ReactiveGroupEpochs;
 std::unordered_map<uint32, std::chrono::steady_clock::time_point> LastPartyReactiveTurn;
 std::unordered_map<std::string, uint64> LatestReactiveHuman;
+std::unordered_map<std::string, std::chrono::steady_clock::time_point> LatestReactiveHumanAt;
 }
 
 std::string const& ReactiveProcessEpochId()
@@ -2830,7 +2831,20 @@ void NoteReactiveHuman(std::string const& audience)
     std::lock_guard lock(ReactiveGroupMutex);
     if (LatestReactiveHuman.size() > 8192)
         LatestReactiveHuman.clear();  // bounded; at worst one redundant reply is not dropped
+    if (LatestReactiveHumanAt.size() > 8192)
+        LatestReactiveHumanAt.clear();
     LatestReactiveHuman[audience] = ++ReactiveSequence;
+    LatestReactiveHumanAt[audience] = std::chrono::steady_clock::now();
+}
+
+bool ReactiveHumanSpokeWithin(std::string const& audience, uint32 seconds)
+{
+    if (!seconds || audience.empty())
+        return false;
+    std::lock_guard lock(ReactiveGroupMutex);
+    auto const at = LatestReactiveHumanAt.find(audience);
+    return at != LatestReactiveHumanAt.end() &&
+        std::chrono::steady_clock::now() - at->second < std::chrono::seconds(seconds);
 }
 
 bool ReactiveTurnSuperseded(std::string const& audience, std::string const& turn)

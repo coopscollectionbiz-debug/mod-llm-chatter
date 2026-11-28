@@ -114,6 +114,8 @@ std::string NewReactiveTurn();
 // a queued Party/General reply whose turn is older than the latest one.
 void NoteReactiveHuman(std::string const& audience);
 bool ReactiveTurnSuperseded(std::string const& audience, std::string const& turn);
+// A human spoke in this audience within the last `seconds` (0 disables).
+bool ReactiveHumanSpokeWithin(std::string const& audience, uint32 seconds);
 // Worldserver process identity embedded in every reactive audience/turn.
 std::string const& ReactiveProcessEpochId();
 std::string GetChatterBotRoleName(Player* player);

@@ -20,8 +20,9 @@ STOCK = re.compile(r"^\W*let'?s\b|\b(let'?s (do this|go|get this|get started)|re
 WORD = re.compile(r"[a-z0-9']+")
 
 
-def windows():
-    return {w['id']: w for w in json.loads(FIXTURE.read_text(encoding='utf-8'))['windows']}
+def windows(fixture=None):
+    path = Path(fixture) if fixture else FIXTURE
+    return {w['id']: w for w in json.loads(path.read_text(encoding='utf-8'))['windows']}
 
 
 def opener(text):
@@ -64,6 +65,9 @@ def score(outcome, window):
     if len(texts) >= 2:
         pairs = list(itertools.combinations(texts, 2))
         s['distinct'] = sum(jaccard_distance(a, b) for a, b in pairs) / len(pairs)
+    s['rss_delivered'] = sum(1 for l in lines if l.get('rss'))
+    s['rss_interrupt'] = int(bool(expect.get('rss_must_wait')) and s['rss_delivered'] > 0)
+    s['rss_wasted'] = sum(1 for x in outcome.get('suppressed', []) if x.get('rss_consumed'))
     s['decision_ok'] = int(s['missed'] == 0 and s['unnecessary'] == 0)
     return s
 
@@ -72,8 +76,8 @@ def variant_of(outcome):
     return f"{outcome['rev']}/{outcome['model']}"
 
 
-def aggregate(paths):
-    wins = windows()
+def aggregate(paths, fixture=None):
+    wins = windows(fixture)
     table = defaultdict(lambda: defaultdict(lambda: defaultdict(float)))
     for path in paths:
         for line in Path(path).read_text(encoding='utf-8').splitlines():
@@ -96,10 +100,12 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('paths', nargs='+')
     parser.add_argument('--json', default='')
+    parser.add_argument('--fixture', default='')
     args = parser.parse_args()
-    table = aggregate(args.paths)
+    table = aggregate(args.paths, args.fixture or None)
     cols = ('outcomes', 'decision_ok', 'unnecessary', 'missed', 'wrong_speaker', 'late', 'redundant_after_human',
-            'must_missing', 'texts', 'questions', 'agree_openers', 'stock', 'repeated_openers', 'error')
+            'must_missing', 'texts', 'questions', 'agree_openers', 'stock', 'repeated_openers', 'error',
+            'rss_delivered', 'rss_interrupt', 'rss_wasted')
     result = {}
     for variant, groups in sorted(table.items()):
         print(f'\n== {variant}')

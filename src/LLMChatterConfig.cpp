@@ -390,6 +390,9 @@ void LLMChatterConfig::LoadConfig()
             "ResponsiveMinGapSeconds", 2);
     _reactivePartyExpirySeconds = std::clamp(
         sConfigMgr->GetOption<uint32>("LLMChatter.PartyGate.ReactiveExpirySeconds", 12), 1u, 60u);
+    // Ambient bot lines in General hold back while humans are talking there.
+    _generalAmbientQuietSeconds = std::min<uint32>(
+        GetChatterOption<uint32>("LLMChatter.GeneralChannel.HumanQuietSeconds", 60), 600);
     _liveContextEnable = GetChatterOption<bool>("LLMChatter.Context.LiveStateEnable", true);
     _liveRareScanRadius = std::min<uint32>(
         GetChatterOption<uint32>("LLMChatter.Context.RareScanRadius", 80), 150);

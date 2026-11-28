@@ -78,6 +78,7 @@ public:
     uint32 _partyGateResponsiveMinGapSeconds;
     uint32 _partyGateUrgentMinGapSeconds;
     uint32 _reactivePartyExpirySeconds;
+    uint32 _generalAmbientQuietSeconds;
 
     // Chatter 2.0 live context and whispers
     bool _liveContextEnable;

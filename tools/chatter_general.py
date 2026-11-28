@@ -354,6 +354,10 @@ def _select_primary_bot(
     )
     if reply_optional or (brief_casual and not multi_addressed):
         is_conversation = False
+    if '?' in (player_message or '') and not multi_addressed:
+        # A question gets one answer; a second (and extended) bot reply
+        # to "how do I get to Redridge?" piles on in a public channel.
+        is_conversation = False
 
     bot1_idx = None
     if addressed:

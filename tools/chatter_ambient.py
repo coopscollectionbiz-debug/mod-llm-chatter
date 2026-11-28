@@ -1960,6 +1960,58 @@ def _pick_bot_gossip_target(config, cursor, zone_id, speaker_guids):
 
 
 @ambient_context
+def general_humans_active(rows, now, config):
+    """Reason to keep ambient General quiet, or ''.
+
+    ``rows`` are recent human General lines in the zone (``age_s`` from the
+    database, or ``created_at`` compared with ``now``). The lifecycle only
+    hears about human lines that became reply events (ReactionChance,
+    QuestionChance, Cooldown), so it cannot see most of an active human thread.
+    """
+    try:
+        quiet = float(config.get('LLMChatter.GeneralChannel.HumanQuietSeconds', 60))
+    except (TypeError, ValueError):
+        quiet = 60.0
+    if quiet <= 0:
+        return ''
+    for row in rows or ():
+        if row.get('is_bot'):
+            continue
+        age = row.get('age_s')
+        if age is None and row.get('created_at') is not None and now is not None:
+            age = (now - row['created_at']).total_seconds()
+        if age is not None and -5 <= float(age) <= quiet:
+            return 'human_conversation_active'
+    return ''
+
+
+def _recent_human_general(db, zone_id):
+    """Human General lines in the zone over the last few minutes (C++ stores every one)."""
+    if not db or not zone_id:
+        return []
+    try:
+        cursor = db.cursor(dictionary=True)
+        cursor.execute("""
+            SELECT TIMESTAMPDIFF(SECOND, created_at, NOW()) AS age_s, is_bot
+            FROM llm_general_chat_history
+            WHERE zone_id = %s AND is_bot = 0 AND created_at > NOW() - INTERVAL 10 MINUTE
+            ORDER BY id DESC LIMIT 20
+        """, (int(zone_id),))
+        rows = cursor.fetchall()
+        cursor.close()
+        return [row for row in rows if isinstance(row, dict)] if isinstance(rows, (list, tuple)) else []
+    except Exception:
+        logger.debug('recent human General lookup failed', exc_info=True)
+        return []
+
+
+def _general_busy(db, request, config):
+    reason = general_humans_active(_recent_human_general(db, request.get('zone_id', 0)), None, config)
+    if reason:
+        logger.info("[GEN-FLOW] ambient quiet: %s | zone=%s", reason, request.get('zone_id', 0))
+    return reason
+
+
 @initiation_gate('general')
 def process_statement(
     db, cursor, client, config, request, bot: dict
@@ -1975,6 +2027,8 @@ def process_statement(
 
     if not willing_to_speak(bot['name'], bot['guid'], mode):
         return True
+    if _general_busy(db, request, config):
+        return True  # before RSS selection: a feed item waits for an opening
 
     # ZERO-TOKEN CAPITAL TEMPLATE - STATEMENT
     is_capital = _is_capital_city_name(
@@ -2286,6 +2340,8 @@ def process_conversation(
     mode = get_chatter_mode(config)
 
     if bots and not willing_to_speak(bots[0]['name'], bots[0]['guid'], mode):
+        return True
+    if _general_busy(db, request, config):
         return True
 
     # ZERO-TOKEN CAPITAL TEMPLATE - CONVERSATION
