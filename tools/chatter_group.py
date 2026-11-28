@@ -174,6 +174,22 @@ from chatter_constants import (
 )
 
 
+
+def _varied_line(kind, message, client, prompt, config, max_tokens, context, label, speaker):
+    """Regenerate once if a greeting/welcome repeats recent realm-wide wording."""
+    from chatter_variety import add_to_prompt, with_variety
+
+    def regenerate(extra):
+        response = call_llm(client, add_to_prompt(prompt, extra), config,
+                            max_tokens_override=max_tokens, context=f"{context}:retry", label=label)
+        if not response:
+            return ''
+        parsed = parse_single_response(response)
+        text = cleanup_message(strip_speaker_prefix(parsed['message'], speaker),
+                               action=parsed.get('action'))
+        return shorten_chat_message(text) if text else ''
+    return with_variety(kind, message, regenerate)
+
 def _filter_group_bots_by_player_faction(
     bots, player_race,
 ):
@@ -929,6 +945,11 @@ def process_group_event(db, client, config, event):
             _mark_event(db, event_id, 'skipped')
             return False
         message = shorten_chat_message(message)
+        message = _varied_line('greeting', message, client, prompt, config, max_tokens,
+                               f"grp-join:#{event_id}:{bot_name}", _greet_label, bot_name)
+        if not message:
+            _mark_event(db, event_id, 'skipped')
+            return False
 
 
         # 5. Insert message for delivery via party
@@ -1352,6 +1373,10 @@ def process_group_join_batch_event(
             if not message:
                 continue
             message = shorten_chat_message(message)
+            message = _varied_line('greeting', message, client, prompt, config, max_tokens,
+                                   f"batch-join:#{event_id}:{bot_name}", _greet_label, bot_name)
+            if not message:
+                continue
 
             # Stagger: 0s, 2s, 4s, 6s ...
             delay = idx * 2
@@ -1632,6 +1657,10 @@ def _batch_welcome(
     if not msg:
         return
     msg = shorten_chat_message(msg)
+    msg = _varied_line('welcome', msg, client, prompt, config, max_tokens,
+                       f"batch-welcome:{wb_name}", 'group_welcome', wb_name)
+    if not msg:
+        return
 
 
     emote = parsed.get('emote')
@@ -2477,6 +2506,10 @@ def _welcome_from_existing_bot(
     if not msg:
         return
     msg = shorten_chat_message(msg)
+    msg = _varied_line('welcome', msg, client, prompt, config, max_tokens,
+                       f"welcome:{wb_name}", 'group_welcome', wb_name)
+    if not msg:
+        return
 
 
     # Insert with 5s delay (greeting is at 2s)

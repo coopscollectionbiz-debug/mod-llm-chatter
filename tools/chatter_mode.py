@@ -31,6 +31,9 @@ def resolve_player_personality(
     traits = [profile['archetype'],
               'sarcastic' if profile['sarcasm'] > 65 else 'understated',
               'talkative' if profile['talkativeness'] > 65 else 'reserved']
+    # Production review: 12% of prompts read "sarcastic, sarcastic, reserved"
+    # when the archetype itself was sarcastic/talkative.
+    traits = list(dict.fromkeys(traits))
     tone = '; '.join(profile[k] for k in (
         'capitalization', 'punctuation', 'abbreviations', 'message_length', 'humor'))
     return traits, tone

@@ -59,7 +59,10 @@ def voice_line(profile):
     def level(key):
         return 'low' if p.get(key, 50) < 35 else 'high' if p.get(key, 50) > 65 else 'mid'
 
-    habits = [p.get('capitalization', 'mixed casual case'), f"{p.get('punctuation', 'minimal')} punctuation",
+    punctuation = p.get('punctuation', 'minimal')
+    if not punctuation.endswith('punctuation'):  # 'ordinary punctuation' already says it
+        punctuation += ' punctuation'
+    habits = [p.get('capitalization', 'mixed casual case'), punctuation,
               p.get('message_length', 'short fragments')]
     if level('patience') == 'low' or level('agreeableness') == 'low':
         failure = 'gets short or blunt when things go wrong'

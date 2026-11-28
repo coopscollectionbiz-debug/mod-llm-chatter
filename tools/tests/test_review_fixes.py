@@ -1,0 +1,144 @@
+"""Fixes from the Nov 7-27 production chat review (synthetic inputs only)."""
+
+from pathlib import Path
+import sys
+from unittest.mock import MagicMock
+
+import pytest
+
+TOOLS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(TOOLS))
+
+import chatter_variety as variety  # noqa: E402
+
+BOT = {'name': 'Brannoc', 'class': 'Warrior', 'race': 'Dwarf', 'level': 30, 'guid': 9001}
+
+
+@pytest.fixture(autouse=True)
+def fresh_variety():
+    variety.reset()
+    yield
+    variety.reset()
+
+
+# -- greetings / welcomes / farewells ------------------------------------------
+
+@pytest.mark.parametrize('kind,line', [
+    ('greeting', "Let's just get this done."),
+    ('greeting', "let's get this over with"),
+    ('farewell', 'gg all, catch ya later'),
+    ('farewell', 'Catch you all later, good luck out there!'),
+    ('welcome', 'Looks like we got some fresh faces.'),
+])
+def test_stock_lines_are_flagged(kind, line):
+    assert variety.stale_reason(kind, line) == 'stock'
+
+
+def test_repeats_and_shared_openers_are_flagged():
+    variety.note('greeting', 'hey, ready when you are')
+    assert variety.stale_reason('greeting', 'Hey, ready when you are!') == 'repeat'
+    variety.note('greeting', 'ok fine, lead the way')
+    variety.note('greeting', 'ok fine, but i pick the mobs')
+    assert variety.stale_reason('greeting', 'ok fine, whatever works') == 'same_opener'
+    assert variety.stale_reason('greeting', 'yo. need anything first?') == ''
+    assert variety.stale_reason('greeting', 'ok') == ''  # too short to call an opener
+
+
+def test_with_variety_regenerates_once_and_keeps_fresh_lines():
+    calls = []
+
+    def regenerate(extra):
+        calls.append(extra)
+        return 'alright, point me at something'
+    out = variety.with_variety('greeting', "let's just get this done", regenerate)
+    assert out == 'alright, point me at something' and len(calls) == 1
+    assert "let's just get this done" in calls[0]
+    assert variety.with_variety('greeting', 'yo, need water first?', regenerate) == 'yo, need water first?'
+    assert len(calls) == 1  # fresh lines cost nothing extra
+
+
+def test_exact_repeat_after_retry_becomes_silence():
+    variety.note('farewell', 'heading off, later')
+    assert variety.with_variety('farewell', 'heading off, later', lambda _: 'Heading off, later.') == ''
+    # A failed retry keeps a merely stock line rather than going silent.
+    assert variety.with_variety('farewell', 'gg all, catch ya later', lambda _: '') == 'gg all, catch ya later'
+
+
+def test_prompt_note_lists_recent_lines_without_quoting_examples():
+    variety.note('greeting', 'sup, ready')
+    note = variety.prompt_note('greeting')
+    assert 'sup ready' in note and "let's" in note.casefold()
+
+
+def test_greeting_and_welcome_prompts_drop_the_copied_examples():
+    from chatter_group_prompts import (build_batch_welcome_prompt, build_bot_greeting_prompt,
+                                       build_bot_welcome_prompt)
+    prompts = [
+        build_bot_greeting_prompt(BOT, ['blunt', 'wary'], 'normal', player_name='Tomas', group_size=3),
+        build_bot_welcome_prompt(BOT, ['blunt', 'wary'], 'Ilse', 'normal'),
+        build_batch_welcome_prompt(BOT, ['blunt', 'wary'], ['Ilse', 'Rook'], 'normal'),
+    ]
+    for prompt in prompts:
+        text = str(getattr(prompt, 'user_prompt', prompt)) + str(getattr(prompt, 'system_prompt', ''))
+        assert "Sure, let's get this over with" not in text
+        assert 'Welcome aboard' not in text and "gang's all here" not in text
+        assert 'Use your own words' in text
+
+
+def test_farewell_prompt_and_retry(monkeypatch):
+    import chatter_group_state as state
+    variety.note('farewell', 'off to bed, later all')
+    responses = iter(['off to bed, later all', 'done for tonight, take care'])
+    prompts = []
+
+    def fake_call(client, prompt, config, **kwargs):
+        prompts.append(str(prompt))
+        return next(responses)
+    monkeypatch.setattr(state, 'call_llm', fake_call)
+    db = MagicMock()
+    db.cursor.return_value.fetchone.return_value = None
+    state._generate_farewell(db, None, {'LLMChatter.ChatterMode': 'normal'}, 'Brannoc', 'Dwarf', 'Warrior',
+                             'male', ['blunt'], 'normal', 1, 9001)
+    assert prompts and 'Use your own words' in prompts[0]
+    assert len(prompts) == 2  # the repeat was regenerated once
+
+
+# -- prompt text bugs -----------------------------------------------------------
+
+def test_voice_line_has_no_doubled_punctuation_word():
+    from chatter_dialogue import voice_line
+    assert 'punctuation punctuation' not in voice_line({'punctuation': 'ordinary punctuation'})
+    assert 'minimal punctuation' in voice_line({'punctuation': 'minimal'})
+
+
+def test_normal_mode_traits_never_repeat():
+    from chatter_mode import resolve_player_personality
+    for guid in range(1, 400):
+        traits, _ = resolve_player_personality(f'Bot{guid}', guid=guid)
+        assert len(traits) == len(set(traits)), traits
+
+
+# -- precache ---------------------------------------------------------------------
+
+def test_precache_duplicate_detection_and_cooldown():
+    import chatter_cache as cache
+    db = MagicMock()
+    db.cursor.return_value.fetchall.return_value = [("I'm losing {target}!",), ('feel the power of {spell}',)]
+    assert cache._is_duplicate_cached(db, 1, 'state_aggro_loss', "im losing {target}")
+    assert not cache._is_duplicate_cached(db, 1, 'state_aggro_loss', '{target} is on me now')
+    cache._dup_cooldown.clear()
+    cache._dup_cooldown[(1, 7, 'combat_pull')] = 100.0
+    assert cache._in_dup_cooldown(1, 7, 'combat_pull', now=200.0)
+    assert not cache._in_dup_cooldown(1, 7, 'combat_pull', now=100.0 + cache._DUP_COOLDOWN_SECONDS)
+    assert not cache._in_dup_cooldown(1, 8, 'combat_pull', now=200.0)
+
+
+def test_precache_anti_repetition_is_group_wide():
+    import chatter_cache as cache
+    db = MagicMock()
+    cursor = db.cursor.return_value
+    cursor.fetchall.return_value = [('a',), ('b',)]
+    assert cache._get_recent_cached(db, 4, 7, 'combat_pull') == ['a', 'b']
+    sql, params = cursor.execute.call_args[0]
+    assert 'bot_guid = %s' not in sql.split('ORDER BY')[0]  # not filtered to this bot
+    assert 'LIMIT 8' in sql and params == (4, 'combat_pull', 7)

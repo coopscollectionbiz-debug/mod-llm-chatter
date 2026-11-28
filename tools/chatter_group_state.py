@@ -33,6 +33,8 @@ from chatter_constants import PERSONALITY_TRAITS
 from chatter_constants import GOOGLE_OPENAI_BASE_URL
 from chatter_constants import OPENROUTER_BASE_URL
 from chatter_db import mark_event
+from chatter_variety import add_to_prompt, with_variety
+from chatter_variety import prompt_note as variety_prompt_note
 
 logger = logging.getLogger(__name__)
 
@@ -1422,6 +1424,7 @@ def _generate_farewell(
         f"you leave a party. One sentence, under "
         f"80 characters.\n"
         f"{style}\n"
+        f"{variety_prompt_note('farewell')}\n"
         f"Rules:\n"
         f"- No quotes, no emojis\n"
         f"- Just the farewell text, nothing else"
@@ -1441,11 +1444,19 @@ def _generate_farewell(
         if not response:
             return
 
-        farewell = response.strip().strip('"').strip()
-        farewell = cleanup_message(farewell)
-        farewell = strip_speaker_prefix(
-            farewell, bot_name
-        )
+        def _clean_farewell(text):
+            text = (text or '').strip().strip('"').strip()
+            return strip_speaker_prefix(cleanup_message(text), bot_name)
+
+        def _regen_farewell(extra):
+            return _clean_farewell(call_llm(
+                client, add_to_prompt(prompt, extra), config,
+                max_tokens_override=60,
+                context=f"farewell-retry:{bot_name}",
+                label='group_farewell',
+            ))
+
+        farewell = with_variety('farewell', _clean_farewell(response), _regen_farewell)
         if not farewell or len(farewell) > 255:
             return
 

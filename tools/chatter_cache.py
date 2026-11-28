@@ -232,20 +232,59 @@ def _get_ready_count(db, group_id, bot_guid, cat):
 
 
 def _get_recent_cached(db, group_id, bot_guid, cat):
-    """Fetch last 3 cached messages for
-    anti-repetition context."""
+    """Recent cached lines for anti-repetition context.
+
+    Group-wide for the category (not only this bot): the production review
+    (Nov 7-27) found 2,228 distinct lines in 7,685 precache generations,
+    largely because each bot only saw its own last three lines, so the
+    party's bots converged on the same callouts.
+    """
     cursor = db.cursor()
     cursor.execute(
         "SELECT message "
         "FROM llm_group_cached_responses "
         "WHERE group_id = %s "
-        "AND bot_guid = %s "
         "AND event_category = %s "
-        "ORDER BY created_at DESC LIMIT 3",
-        (int(group_id), int(bot_guid), cat)
+        "ORDER BY (bot_guid = %s) DESC, created_at DESC "
+        "LIMIT 8",
+        (int(group_id), cat, int(bot_guid))
     )
     rows = cursor.fetchall()
     return [r[0] for r in rows if r[0]]
+
+
+_DUP_COOLDOWN_SECONDS = 600
+_dup_cooldown = {}  # (group_id, bot_guid, cat) -> monotonic time a duplicate was generated
+
+
+def _normalise_cached(text):
+    import re
+    return ' '.join(re.sub(r"[^a-z0-9{} ]+", ' ', (text or '').casefold().replace("'", '')).split())
+
+
+def _is_duplicate_cached(db, group_id, cat, message):
+    """True when the party already has this line for the category (ready or recent)."""
+    cursor = db.cursor()
+    cursor.execute(
+        "SELECT message FROM llm_group_cached_responses "
+        "WHERE group_id = %s AND event_category = %s "
+        "AND (status = 'ready' OR created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR))",
+        (int(group_id), cat)
+    )
+    target = _normalise_cached(message)
+    return any(_normalise_cached(row[0]) == target for row in cursor.fetchall())
+
+
+def _in_dup_cooldown(group_id, bot_guid, cat, now=None):
+    import time
+    now = time.monotonic() if now is None else now
+    started = _dup_cooldown.get((int(group_id), int(bot_guid), cat))
+    if started is None:
+        return False
+    if now - started >= _DUP_COOLDOWN_SECONDS:
+        _dup_cooldown.pop((int(group_id), int(bot_guid), cat), None)
+        return False
+    return True
 
 
 def _build_prompt(
@@ -414,6 +453,10 @@ def refill_precache_pool(db, client, config):
             )
             if current >= target_depth:
                 continue
+            if _in_dup_cooldown(group_id, bot_guid, cat):
+                # Last attempt duplicated the party's lines;
+                # don't pay for another one right away.
+                continue
 
             # Get anti-repetition context
             recent_cached = _get_recent_cached(
@@ -461,6 +504,17 @@ def refill_precache_pool(db, client, config):
             message = shorten_chat_message(message)
 
             emote = parsed.get('emote')
+
+            if _is_duplicate_cached(db, group_id, cat, message):
+                import time
+                _dup_cooldown[(group_id, bot_guid, cat)] = time.monotonic()
+                try:
+                    from chatter_metrics import record_skip
+                    record_skip('precache.duplicate')
+                except Exception:
+                    pass
+                generated += 1  # the request was made; keep the per-loop cost cap
+                continue
 
             # Insert into cache
             _insert_cached_response(
