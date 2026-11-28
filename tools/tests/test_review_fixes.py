@@ -185,3 +185,34 @@ def test_dungeon_boss_query_orders_outside_the_union():
     sql = cursor.execute.call_args[0][0]
     assert 'ORDER BY ct.name' not in sql and ') AS bosses' in sql and sql.rstrip().endswith('ORDER BY name')
     shared._dungeon_boss_cache.pop(36, None)
+
+
+# -- crowd limits: replies still happen, the crowd does not -------------------------
+
+def test_greeting_limit_lets_a_few_greet_then_goes_quiet_then_recovers():
+    cfg = {'LLMChatter.GroupChatter.GreetingsPerMinute': '3'}
+    assert [variety.greeting_slot(5, cfg, now=t) for t in (0, 1, 2, 3, 4)] == [True, True, True, False, False]
+    assert variety.greeting_slot(6, cfg, now=4)          # another group is unaffected
+    assert variety.greeting_slot(5, cfg, now=61)         # window passed: a later joiner greets
+    assert all(variety.greeting_slot(7, {'LLMChatter.GroupChatter.GreetingsPerMinute': '0'}, now=t)
+               for t in range(20))                       # 0 disables the limit
+
+
+def test_callout_limit_keeps_two_calls_per_group_window():
+    cfg = {}
+    assert [variety.callout_slot(9, cfg, now=t) for t in (0.0, 0.5, 1.0, 2.0)] == [True, True, False, False]
+    assert variety.callout_slot(10, cfg, now=1.0)
+    assert variety.callout_slot(9, cfg, now=10.5)
+
+
+def test_low_health_handler_skips_the_third_callout_without_a_model_call(monkeypatch):
+    import chatter_group_handlers as handlers
+    calls, marks = [], []
+    monkeypatch.setattr(handlers, 'run_group_handler', lambda *a, **k: calls.append(k['label']) or True)
+    monkeypatch.setattr(handlers, '_mark_event', lambda db, event_id, status: marks.append(status))
+    event = {'id': 1, 'event_type': 'bot_group_low_health', 'extra_data': '{"group_id": 77}'}
+    results = [handlers.process_group_low_health_event(None, None, {}, dict(event, id=i)) for i in range(3)]
+    assert results == [True, True, False] and calls == ['reaction_low_health'] * 2 and marks == ['skipped']
+    # A useful callout from another group still goes out.
+    assert handlers.process_group_oom_event(None, None, {}, {'id': 9, 'event_type': 'bot_group_oom',
+                                                             'extra_data': '{"group_id": 78}'})

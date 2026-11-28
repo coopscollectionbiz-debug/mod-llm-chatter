@@ -133,3 +133,82 @@ def reset():
     with _lock:
         for queue in _RECENT.values():
             queue.clear()
+        _greetings.clear()
+        _bursts.clear()
+
+
+# -- greeting crowd limit ----------------------------------------------------------
+#
+# Production (Nov 7-27): 72% of party-join moments produced greetings from
+# several bots within 8 s, up to 18 at once when a raid formed. Real players
+# joining together rarely all say hello. Bots past the limit join quietly
+# (traits and memories are still set up) and skip the hidden farewell too.
+
+_GREETING_WINDOW_SECONDS = 60
+_greetings = {}  # group_id -> deque of monotonic times
+
+
+def greeting_slot(group_id, config=None, now=None):
+    """True if another bot may greet this group now (and records it)."""
+    import time
+    try:
+        limit = int((config or {}).get('LLMChatter.GroupChatter.GreetingsPerMinute', 3))
+    except (TypeError, ValueError):
+        limit = 3
+    if limit <= 0:
+        return True
+    now = time.monotonic() if now is None else now
+    with _lock:
+        times = _greetings.setdefault(int(group_id or 0), deque())
+        while times and now - times[0] >= _GREETING_WINDOW_SECONDS:
+            times.popleft()
+        if len(times) >= limit:
+            allowed = False
+        else:
+            times.append(now)
+            allowed = True
+        if len(_greetings) > 4096:  # bounded: drop idle groups
+            for key in [k for k, v in _greetings.items() if not v][:1024]:
+                _greetings.pop(key, None)
+    if not allowed:
+        _count('greeting', 'crowd_limit')
+    return allowed
+
+
+# -- callout bursts ------------------------------------------------------------------
+#
+# Production: 27% of low-health and 16% of out-of-mana moments had several
+# bots calling out within 8 s, up to 7 at once (raid AoE). Two short calls
+# carry the information; the rest is noise.
+
+_bursts = {}  # key -> deque of monotonic times
+
+
+def burst_slot(key, limit, window_seconds, now=None):
+    """True if another line for ``key`` fits in the window (and records it)."""
+    import time
+    if limit <= 0:
+        return True
+    now = time.monotonic() if now is None else now
+    with _lock:
+        times = _bursts.setdefault(key, deque())
+        while times and now - times[0] >= window_seconds:
+            times.popleft()
+        if len(times) >= limit:
+            return False
+        times.append(now)
+        if len(_bursts) > 8192:
+            for stale in [k for k, v in _bursts.items() if not v][:2048]:
+                _bursts.pop(stale, None)
+        return True
+
+
+def callout_slot(group_id, config=None, now=None):
+    try:
+        limit = int((config or {}).get('LLMChatter.GroupChatter.CalloutsPer10s', 2))
+    except (TypeError, ValueError):
+        limit = 2
+    allowed = burst_slot(('callout', int(group_id or 0)), limit, 10.0, now=now)
+    if not allowed:
+        _count('callout', 'burst_limit')
+    return allowed

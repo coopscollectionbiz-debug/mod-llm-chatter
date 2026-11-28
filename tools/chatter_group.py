@@ -887,6 +887,13 @@ def process_group_event(db, client, config, event):
             _mark_event(db, event_id, 'completed')
             return True
 
+        from chatter_variety import greeting_slot
+        if not greeting_slot(group_id, config):
+            # Enough bots just greeted this group: join quietly (no
+            # greeting, welcome, composition comment or farewell).
+            _mark_event(db, event_id, 'completed')
+            return True
+
         # 2. Build prompt with chat history
         history = _get_recent_chat(db, group_id)
         chat_hist = format_chat_history(history)
@@ -1286,6 +1293,13 @@ def process_group_join_batch_event(
                     bot.get('gender', ''),
                     traits, mode, group_id, bot_guid,
                 )
+                greeted_bots.append(bot)
+                continue
+
+            from chatter_variety import greeting_slot
+            if not greeting_slot(group_id, config):
+                # Crowd limit: this bot joins quietly. It still counts
+                # for the batch welcome, but gets no greeting/farewell.
                 greeted_bots.append(bot)
                 continue
 

@@ -1954,10 +1954,21 @@ def process_group_corpse_run_event(
         label='reaction_corpse_run',
     )
 
+
+def _callout_allowed(event, config):
+    """Group-wide burst limit for live low-health / out-of-mana callouts."""
+    from chatter_variety import callout_slot
+    extra = parse_extra_data(event.get('extra_data'), event.get('id'), event.get('event_type', '')) or {}
+    group_id = extra.get('group_id') or event.get('_group_id') or 0
+    return callout_slot(group_id, config)
+
 def process_group_low_health_event(
     db, client, config, event
 ):
     """Handle bot_group_low_health callout."""
+    if not _callout_allowed(event, config):
+        _mark_event(db, event['id'], 'skipped')
+        return False
     return run_group_handler(
         db, client, config, event,
         event_type_label='bot_group_low_health',
@@ -1990,6 +2001,9 @@ def process_group_oom_event(
     db, client, config, event
 ):
     """Handle bot_group_oom callout."""
+    if not _callout_allowed(event, config):
+        _mark_event(db, event['id'], 'skipped')
+        return False
     return run_group_handler(
         db, client, config, event,
         event_type_label='bot_group_oom',
