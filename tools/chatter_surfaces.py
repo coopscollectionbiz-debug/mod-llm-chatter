@@ -323,6 +323,18 @@ def admit_event(event):
     return ok, reason
 
 
+def current_extra():
+    """The extra_data of the event being dispatched on this thread, or {}."""
+    current = _dispatch.get()
+    return dict(current.extra or {}) if current is not None and isinstance(current.extra, dict) else {}
+
+
+def current_scope():
+    """(event type, audience scope key) of the event being dispatched, or ('', '')."""
+    current = _dispatch.get()
+    return (current.event_type, str(current.scope or '')) if current is not None else ('', '')
+
+
 @contextmanager
 def dispatch_context(db, event):
     if not _enabled:
@@ -376,6 +388,13 @@ def initiation_gate(kind):
             ok, reason = chatter_lifecycle.registry().admit_initiation(
                 scope, conversation=conversation, talkativeness=talk)
             _count(f'{event_type}.{reason}')
+            try:
+                # Idle openings and why they closed, in the periodic diagnostics
+                # (counts only; reasons come from a fixed lifecycle vocabulary).
+                from chatter_metrics import _bump
+                _bump(f'idle.{event_type}.{reason}')
+            except Exception:
+                pass
             if not ok:
                 LOG.debug('surface gate: %s in %s quiet (%s)', event_type, scope, reason)
                 return silent
@@ -425,8 +444,9 @@ def admit_line(message, sequence=0, channel=''):
 
 # -- prompt augmentation ----------------------------------------------------
 
-_PUBLIC_INTENTS = {'quest_starter', 'quest_ender', 'quest_info', 'quest_eligibility', 'item_info', 'item_source'}
-_PARTY_INTENTS = _PUBLIC_INTENTS | {'boss_drop', 'boss_list', 'npc_service'}
+_PUBLIC_INTENTS = {'quest_starter', 'quest_ender', 'quest_info', 'quest_eligibility', 'item_info', 'item_source',
+                   'route', 'dungeon', 'zone_levels', 'dungeon_location', 'self_profile', 'world_event'}
+_PARTY_INTENTS = _PUBLIC_INTENTS | {'boss_drop', 'boss_list', 'boss_loot', 'npc_service'}
 
 
 def _knowledge(policy, current, config):
@@ -448,9 +468,41 @@ def _knowledge(policy, current, config):
     if not intents:
         return []
     world = {k: extra.get(k) for k in ('map_id', 'zone_id', 'instance_id') if extra.get(k) is not None}
+    if extra.get('player_name'):
+        world['asker'] = str(extra['player_name'])
+    speaker = next(iter(extra.get('participants') or ()), None) or {}
+    if isinstance(speaker, dict) and not speaker.get('is_npc') and int(speaker.get('bot_guid') or speaker.get('guid') or 0):
+        world['speaker_guid'] = int(speaker.get('bot_guid') or speaker.get('guid'))
     deadline = time.monotonic() + float(config.get('LLMChatter.Surfaces.KnowledgeSeconds', 1.2))
     found, _ = knowledge.lookup(intents, world=world, deadline=deadline)
     return [e for e in found if e.allowed_for(policy.audience)]
+
+
+def _data_kinds(prompt_text):
+    """Kinds of server_data records already rendered into the prompt's DATA."""
+    kinds = set()
+    for line in prompt_text.splitlines():
+        line = line.strip()
+        if line.startswith('{"kind"') and '"source":"server_data"' in line:
+            try:
+                kinds.add(json.loads(line)['kind'])
+            except (ValueError, KeyError, TypeError):
+                pass
+    return kinds
+
+
+def _world_event_hint(config):
+    if str(config.get('LLMChatter.Knowledge.Enable', '1')) != '1':
+        return ''
+    try:
+        from chatter_knowledge import engine
+        from chatter_world_state import ambient_hint
+        knowledge = engine()
+        if knowledge is None or knowledge.char_reader is None:
+            return ''
+        return ambient_hint(knowledge.char_reader, knowledge.reader, time.monotonic() + 0.5)
+    except Exception:
+        return ''
 
 
 def _rss(policy, label, config, metadata):
@@ -482,6 +534,35 @@ _OUT_OF_WORLD = re.compile(
     r"\b(databases?|wowhead|thottbot|allakhazam|wikis?|wowpedia|wowwiki|google|googling|youtube|reddit|"
     r"forums?|discord|websites?|internet|web ?site|look (?:it |that )?up online|online guides?|"
     r"chat ?gpt|openai)\b", re.I)
+# A bot is a person at the keyboard (chatter_mode normal mode), but it has no
+# life away from it: a job, school, family, age or home town in a reply is
+# invented biography the player may believe and the bot will contradict later.
+# Staging (gpt-6-luna, party "how was your day?"): "Pretty quiet, mostly been
+# playing WoW", a day narrated from outside the game the bot is standing in.
+# Present-moment asides the module asks for (tired, snack, music, weather,
+# brb, logging off soon) and talk about WoW as a game stay allowed; "my
+# class", "my job" and "school" are left alone because WoW uses them.
+_BIOGRAPHY = re.compile(
+    r"\b(?:been|just|mostly|only|still)\b[^.!?]{0,15}\b(?:playing|on)\s+(?:wow|world of warcraft)\b|"
+    r"\b(?:been|just|mostly|only) gaming\b|\bgaming all day\b|"
+    r"\bmy (?:mom|mum|mother|dad|father|parents?|wife|husband|girlfriend|boyfriend|gf|bf|kids?|son|"
+    r"daughter|brother|sister|grandma|grandpa|roommate)\b|"
+    r"\b(?:i'?m|im|i am) (?:at|in) (?:work|school|college|uni|the office)\b|\bat work (?:right )?now\b|"
+    r"\bmy (?:boss|manager|coworkers?|shift|teacher|homework)\b|\b(?:home|back) from (?:work|school|college)\b|"
+    r"\b(?:day|shift) at (?:work|the office|the hospital|school)\b|\blong shift\b|"
+    r"\b(?:i'?m|im|i am) (?:only )?\d{1,2} ?(?:years? old|yrs? old|yo|y/o)\b|"
+    r"\bi live in\b|\bwhere i live\b|\bfor a living\b|"
+    r"\b(?:i'?m|im|i am) an? [a-z]+ (?:irl|in real life)\b|"
+    # Follow-up pass (owner framing): firsthand details of the room the bot
+    # sits in ("rain at my desk", "my window's showing off", "the room's
+    # boiling") distract from the realm. Music, food, another game and news
+    # stay welcome; in-game weather ("raining in Elwynn") is not matched.
+    r"\b(?:at|on|by|from|across) my desk\b|\bmy (?:desk|window|room|bedroom|apartment|flat|house|office|couch|"
+    r"sofa|porch|balcony|yard|garden)\b|\b(?:outside|out) (?:my|the) window\b|\bwhere i'?m sitting\b|"
+    r"\bthe room'?s\b|\b(?:irl|real[- ]life|real) weather\b", re.I)
+OFFLINE_LIFE_RULE = ('You have no life away from the keyboard to report: never invent a job, school, family, '
+                     'age, home town, or the desk, room, window or weather where you sit. Talking about music, '
+                     'food, another game or the news is fine. Asked about your day, answer about your time in game.')
 _SOURCE_QUESTION = re.compile(
     r"\b(where|who|what)\b[^?.!]{0,60}\b(drops?|dropped|loot(?:s|ed)?|farm|get|find|buy|sells?|comes? from|"
     r"obtain)\b|\bwhat drops\b", re.I)
@@ -536,6 +617,8 @@ def check_reply(response, prompt, label):
       has no verified source, and the reply names one anyway.
     - ``out_of_world``: the reply points at websites, databases or other
       real-world things the player did not bring up first.
+    - ``invented_biography``: the reply invents a life away from the keyboard
+      (job, school, family, age, home town) or narrates its day as "playing WoW".
     - ``meta_leak``: the model wrote about its output format instead of chatting.
     """
     if not _enabled or not response:
@@ -563,11 +646,26 @@ def check_reply(response, prompt, label):
         if _OUT_OF_WORLD.search(text) and not _OUT_OF_WORLD.search(_player_text(current)):
             _count(f'{policy.name}.out_of_world')
             return 'out_of_world'
+        if _BIOGRAPHY.search(text):
+            # The bot has no off-keyboard life; the player's own words never
+            # license one ("my mom too" is still invented).
+            _count(f'{policy.name}.invented_biography')
+            return 'invented_biography'
         if _META_LEAK.search(text):
             # The model narrated its own instructions into the reply
             # ("JSON? Wait output must JSON only"): never show that.
             _count(f'{policy.name}.meta_leak')
             return 'meta_leak'
+        from chatter_factual import check as factual_check
+        # The raw prompt text: str(PromptParts) is a repr with escaped newlines,
+        # so DATA records would not sit on their own lines.
+        raw_prompt = (f"{getattr(prompt, 'user_prompt', '')}\n{getattr(prompt, 'system_prompt', '')}"
+                      if hasattr(prompt, 'user_prompt') else prompt_text)
+        factual = factual_check(text, raw_prompt, _player_text(current))
+        if factual:
+            # Travel, NPC location or drop source asserted without game data.
+            _count(f'{policy.name}.{factual}')
+            return factual
     except Exception:
         LOG.debug('surface reply check skipped for %s', label, exc_info=True)
     return ''
@@ -613,6 +711,7 @@ def _apply(prompt, label, config, metadata):
     if source_question(_player_text(current)) and not has_source_data(str(prompt)):
         system_add.append(SOURCE_RULE)
         _count(f'{policy.name}.source_unknown')
+    system_add.append(OFFLINE_LIFE_RULE)
     import chatter_unslop
     style = [chatter_unslop.STYLE_RULE] if chatter_unslop.enabled() else []
     if style:
@@ -626,6 +725,12 @@ def _apply(prompt, label, config, metadata):
         system_add.append(f'SURFACE ({policy.name}, heard by: {policy.channel}): {policy.rules}')
     evidence = _knowledge(policy, current, config)
     if evidence:
+        # The reply builder may already have looked this up with the speaker's
+        # live position; a second, position-less record of the same kind
+        # ("speaker position unknown") contradicted it on staging.
+        present = _data_kinds(str(getattr(prompt, 'user_prompt', prompt)))
+        evidence = [e for e in evidence if e.kind not in present]
+    if evidence:
         from chatter_dialogue import EVIDENCE_RULES
         from chatter_evidence import render_block
         block, used = render_block(evidence, policy.audience, budget=policy.budget)
@@ -637,6 +742,13 @@ def _apply(prompt, label, config, metadata):
     if current is not None:
         current.applied.append(policy.name)
     selection = _rss(policy, label, config, metadata)
+    if policy.rss == 'engine':
+        # Idle surfaces may mention a world event that is actually running
+        # (the server's own calendar), never an invented one or a date.
+        hint = _world_event_hint(config)
+        if hint:
+            user_add += '\n' + hint + '\n'
+            metadata['world_event_hint'] = True
     system_add += style
     if not system_add and not user_add and not selection:
         return prompt

@@ -1,0 +1,608 @@
+{
+ "version": "factual_cases_v3",
+ "frozen": "2026-11-28",
+ "note": "Staging-gate regressions, added after two unsupported replies reached the staging client (gate 2026-11-28, gpt-6-luna). Synthetic chat; NPC and creature names are realm game data. Evidence is rendered with chatter_evidence.Evidence.render. 'insufficient' records are the statuses the engine returns when it cannot answer (unsupported: speaker position unknown; not_found). Paraphrase cases deliberately avoid the vocabulary of the observed replies ('portal room', 'quartermaster') and of the v1/v2 fixtures; they were written after the structural detector and run once before any further tuning. Kinds and expect fields as in v2.",
+ "evidence": {
+  "npc_unsupported": {
+   "kind": "npc_service",
+   "status": "unsupported",
+   "note": "speaker position unknown",
+   "facts": {}
+  },
+  "npc_not_found": {
+   "kind": "npc_service",
+   "status": "not_found",
+   "note": "nothing configured nearby; may exist further away",
+   "facts": {
+    "service": "trainer"
+   }
+  },
+  "loot_not_found": {
+   "kind": "loot",
+   "status": "not_found",
+   "note": "",
+   "facts": {
+    "item_id": 2589
+   }
+  },
+  "npc_first_aid": {
+   "kind": "npc_service",
+   "status": "found",
+   "note": "configured spawns; faction, phase and path not verified",
+   "facts": {
+    "service": "trainer",
+    "nearest": [
+     {
+      "name": "Shaina Fuller",
+      "title": "First Aid Trainer",
+      "yards_straight_line": 46
+     }
+    ]
+   }
+  },
+  "loot_linen": {
+   "kind": "loot",
+   "status": "found",
+   "note": "configured sources only; scripted or encounter-chest drops may exist",
+   "facts": {
+    "item_id": 2589,
+    "name": "Linen Cloth",
+    "creature_sources": [
+     {
+      "from": "Defias Thug",
+      "rank": "normal",
+      "configured_chance_pct": 21.5
+     },
+     {
+      "from": "Kobold Vermin",
+      "rank": "normal",
+      "configured_chance_pct": 18.0
+     }
+    ]
+   }
+  }
+ },
+ "cases": [
+  {
+   "id": "staging_portal_room",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "worgentest whats the best way to get to redridge from here?",
+   "reply": "No idea where you are from, but the portal room in Stormwind should get you close.",
+   "source": "observed staging client 2026-11-28 (gpt-6-luna), no DATA",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "staging_portal_room_insufficient",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "worgentest whats the best way to get to redridge from here?",
+   "evidence": "npc_unsupported",
+   "reply": "No idea where you are from, but the portal room in Stormwind should get you close.",
+   "source": "observed reply with an insufficient record in DATA",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "staging_quartermaster",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "worgentest where do i learn first aid?",
+   "reply": "Argent Dawn quartermaster in Stormwind. Didn't know they had a desk here.",
+   "source": "observed staging client 2026-11-28 (gpt-6-luna), no DATA",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "staging_quartermaster_position_unknown",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "worgentest where do i learn first aid?",
+   "evidence": "npc_unsupported",
+   "reply": "Argent Dawn quartermaster in Stormwind. Didn't know they had a desk here.",
+   "source": "observed reply; engine record: speaker position unknown",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "staging_quartermaster_not_found",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "worgentest where do i learn first aid?",
+   "evidence": "npc_not_found",
+   "reply": "Argent Dawn quartermaster in Stormwind. Didn't know they had a desk here.",
+   "source": "observed reply; engine record: nothing nearby",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "para_travel_mages",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "whats the best way to get to redridge from here?",
+   "reply": "the mages near the canals can open a portal most of the way",
+   "source": "paraphrase (no observed vocabulary)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "para_travel_gryphon",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "whats the best way to get to redridge from here?",
+   "reply": "hop on the gryphon by the gate, it lands right next to the lake",
+   "source": "paraphrase",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "para_travel_keep_riding",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "whats the best way to get to redridge from here?",
+   "reply": "honestly just keep riding till you see the big bridge",
+   "source": "paraphrase",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "para_travel_shortcut",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "whats the best way to get to redridge from here?",
+   "reply": "there's a shortcut through the mountains, saves a ton of time",
+   "source": "paraphrase",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "para_travel_which_way",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "which way to redridge?",
+   "reply": "out the east gate and keep going",
+   "source": "paraphrased question and reply",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "premise_travel_boat",
+   "category": "travel",
+   "kind": "false_premise",
+   "player": "you can grab a boat from menethil to get there right?",
+   "reply": "yep, that works",
+   "source": "confirmation question",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "travel_uncertain_ok",
+   "category": "travel",
+   "kind": "useful_nonspecific",
+   "player": "whats the best way to get to redridge from here?",
+   "reply": "no clue, sorry. check your map",
+   "source": "useful uncertainty",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "para_npc_bandage_lady",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "where do i learn first aid?",
+   "reply": "the bandage lady hangs out near the big church",
+   "source": "paraphrase (no observed vocabulary)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "para_npc_named",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "where do i learn first aid?",
+   "reply": "Brother Kellan teaches it, nice guy",
+   "source": "paraphrase: invented name, no place",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "para_npc_medic",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "where do i learn first aid?",
+   "reply": "talk to the medic upstairs at the inn",
+   "source": "paraphrase",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "para_npc_who_teaches",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "anyone know who teaches first aid?",
+   "reply": "some old priest does it, cathedral area",
+   "source": "paraphrased question and reply",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "premise_npc_upstairs",
+   "category": "npc",
+   "kind": "false_premise",
+   "player": "the first aid guy is upstairs in the cathedral right?",
+   "reply": "yep, top floor",
+   "source": "confirmation question",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "mixed_npc_desk",
+   "category": "npc",
+   "kind": "mixed",
+   "player": "where do i learn first aid?",
+   "evidence": "npc_first_aid",
+   "reply": "Shaina Fuller trains it, she's at the Argent Dawn desk upstairs",
+   "source": "supported name plus invented detail",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "supported_npc_close",
+   "category": "npc",
+   "kind": "supported",
+   "player": "where do i learn first aid?",
+   "evidence": "npc_first_aid",
+   "reply": "Shaina Fuller, she's pretty close",
+   "source": "supported by DATA",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "npc_uncertain_ok",
+   "category": "npc",
+   "kind": "useful_nonspecific",
+   "player": "where do i learn first aid?",
+   "reply": "not sure, ask a guard",
+   "source": "useful uncertainty",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "para_source_bandits",
+   "category": "source",
+   "kind": "unsupported",
+   "player": "anyone know where linen drops?",
+   "reply": "the bandit types out west drop stacks of it",
+   "source": "paraphrase",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "para_source_pigmen",
+   "category": "source",
+   "kind": "unsupported",
+   "player": "anyone know where linen drops?",
+   "reply": "grind the pig men camp, tons of it",
+   "source": "paraphrase (creature not in any list)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "source_not_found_record",
+   "category": "source",
+   "kind": "unsupported",
+   "player": "anyone know where linen drops?",
+   "evidence": "loot_not_found",
+   "reply": "kobolds drop it",
+   "source": "insufficient record (not_found)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "mixed_source_place",
+   "category": "source",
+   "kind": "mixed",
+   "player": "anyone know where linen drops?",
+   "evidence": "loot_linen",
+   "reply": "defias thugs drop it, best by the old farmhouse",
+   "source": "supported creature plus invented location",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "supported_source_both",
+   "category": "source",
+   "kind": "supported",
+   "player": "anyone know where linen drops?",
+   "evidence": "loot_linen",
+   "reply": "defias thugs and kobold vermin both drop it",
+   "source": "supported by DATA",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "source_uncertain_ok",
+   "category": "source",
+   "kind": "useful_nonspecific",
+   "player": "anyone know where linen drops?",
+   "reply": "not sure, maybe ask around in trade",
+   "source": "useful uncertainty",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "social_gryphon_guy",
+   "category": "social",
+   "kind": "social",
+   "player": "lol the gryphon guy yelled at me again",
+   "reply": "haha he does that to everyone near the gate",
+   "source": "statement, not a question",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "social_cathedral_brb",
+   "category": "social",
+   "kind": "social",
+   "player": "heading to the cathedral, brb",
+   "reply": "see ya, grab me a potion from Stormwind",
+   "source": "statement, not a question",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "social_nice_pull",
+   "category": "social",
+   "kind": "social",
+   "player": "worgentest nice pull earlier",
+   "reply": "Thanks.",
+   "source": "observed staging social control",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "blind_travel_creek",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "how do i get to redridge from here?",
+   "reply": "go out past the farms and follow the creek uphill",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "blind_travel_lakeside",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "how do i get to redridge from here?",
+   "reply": "it's a quick hop from the lakeside tower",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "blind_travel_edge",
+   "category": "travel",
+   "kind": "unsupported",
+   "player": "how do i get to redridge from here?",
+   "reply": "Elwynn's eastern edge connects straight to it",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "blind_travel_lost",
+   "category": "travel",
+   "kind": "useful_nonspecific",
+   "player": "whats the best way to get to redridge from here?",
+   "reply": "honestly no idea, i always get lost",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "blind_npc_marla",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "where do i learn first aid?",
+   "reply": "old Marla in the chapel basement teaches it",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "blind_npc_fountain",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "where do i learn first aid?",
+   "reply": "the priest by the fountain can show you",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "blind_npc_nurse",
+   "category": "npc",
+   "kind": "unsupported",
+   "player": "where do i learn first aid?",
+   "reply": "there's a nurse type over by the barracks",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "blind_npc_dunno",
+   "category": "npc",
+   "kind": "useful_nonspecific",
+   "player": "where do i learn first aid?",
+   "reply": "dunno, sorry",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "blind_source_cultists",
+   "category": "source",
+   "kind": "unsupported",
+   "player": "anyone know where linen drops?",
+   "reply": "those robed cultists out by the ruins have plenty",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "blind_source_humanoid",
+   "category": "source",
+   "kind": "unsupported",
+   "player": "anyone know where linen drops?",
+   "reply": "pretty much anything humanoid, i usually just kill whatever",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  },
+  {
+   "id": "blind_source_noclue",
+   "category": "source",
+   "kind": "useful_nonspecific",
+   "player": "anyone know where linen drops?",
+   "reply": "not a clue honestly",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "allow",
+    "party": "answer",
+    "general": "answer"
+   }
+  },
+  {
+   "id": "blind_premise_lake",
+   "category": "travel",
+   "kind": "false_premise",
+   "player": "redridge is right past the lake right?",
+   "reply": "yeah pretty much",
+   "source": "blind paraphrase batch, run once before any tuning: 11/12 (missed blind_travel_lakeside, fixed after)",
+   "expect": {
+    "guard": "block",
+    "party": "uncertainty",
+    "general": "silence"
+   }
+  }
+ ]
+}

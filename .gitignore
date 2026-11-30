@@ -10,3 +10,18 @@ logs/
 
 # Bridge-owned persistent normal profiles
 tools/state/
+
+# Internal audit documents, staging ledgers and review material (kept local, never published)
+CHATTER-2.0-AUDIT.md
+CHATTER-2.0-RELEASE-READINESS.md
+CHATTER-2.0-SUMMARY-AND-ROADMAP.md
+CHATTER-KNOWLEDGE-AUDIT.md
+CHATTER-PLAYER-QUESTIONS-AUDIT.md
+CHATTER-RSS-AUDIT.md
+CHATTER-RSS-STAGING-PLAN.md
+MORNING-OVERVIEW.md
+OVERNIGHT-AUDIT-LEDGER.md
+OVERNIGHT-LEDGER.md
+*-AUDIT.md
+*-LEDGER.md
+release-review/

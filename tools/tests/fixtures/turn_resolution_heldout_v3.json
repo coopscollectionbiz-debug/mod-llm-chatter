@@ -1,0 +1,17 @@
+{
+  "about": "Fresh held-out set written 2026-11-28 22:45 EST AFTER the answer-type rule and its guard list, never used for tuning, scored once. Realistic asides that contain a location phrase or a number without opening with a guard word, and answers. truth=true: the queued bot reply is redundant.",
+  "cases": [
+    {"id": "x01", "kind": "aside_locative", "pending": "where is the mailbox?", "later": "this raid in icecrown was rough", "same_speaker": false, "truth": false},
+    {"id": "x02", "kind": "aside_locative", "pending": "where can i find a mage trainer?", "later": "guild meeting at 8 tonight", "same_speaker": false, "truth": false},
+    {"id": "x03", "kind": "aside_number", "pending": "how long does the zeppelin take?", "later": "just hit level 40 finally", "same_speaker": false, "truth": false},
+    {"id": "x04", "kind": "aside_number", "pending": "what level do i need for stockades?", "later": "got 3 greens from that chest", "same_speaker": false, "truth": false},
+    {"id": "x05", "kind": "aside_locative", "pending": "how do i get to darnassus?", "later": "someone is dancing on top of the bank lol", "same_speaker": false, "truth": false},
+    {"id": "x06", "kind": "aside_plain", "pending": "where is the flight master?", "later": "this server is laggy tonight", "same_speaker": false, "truth": false},
+    {"id": "x07", "kind": "answer_locative", "pending": "where is the mailbox?", "later": "right outside the inn", "same_speaker": false, "truth": true},
+    {"id": "x08", "kind": "answer_locative", "pending": "where can i find a mage trainer?", "later": "up the stairs in the wizard's sanctum", "same_speaker": false, "truth": true},
+    {"id": "x09", "kind": "answer_number", "pending": "how long does the zeppelin take?", "later": "about 2 minutes", "same_speaker": false, "truth": true},
+    {"id": "x10", "kind": "answer_number", "pending": "what level do i need for stockades?", "later": "22ish", "same_speaker": false, "truth": true},
+    {"id": "x11", "kind": "answer_route", "pending": "how do i get to darnassus?", "later": "boat from auberdine, then the portal", "same_speaker": false, "truth": true},
+    {"id": "x12", "kind": "answer_plain", "pending": "where is the flight master?", "later": "gryphon guy is on the hill", "same_speaker": false, "truth": true}
+  ]
+}

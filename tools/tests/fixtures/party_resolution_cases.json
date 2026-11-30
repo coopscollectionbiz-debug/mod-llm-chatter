@@ -1,0 +1,176 @@
+{
+  "about": "Frozen Party cases: does a newer human line resolve the pending question? Synthetic text only. expect=true means the queued bot reply is redundant and is dropped (answered_by_human); false means it is still delivered.",
+  "cases": [
+    {
+      "id": "answer_gate_exact",
+      "kind": "direct_answer",
+      "pending": "mybot you good to pull the next pack g001?",
+      "later": "yeah he's full, go g001",
+      "same_speaker": false,
+      "expect": true
+    },
+    {
+      "id": "answer_polar_no",
+      "kind": "direct_answer",
+      "pending": "anyone have water?",
+      "later": "nope, out of it",
+      "same_speaker": false,
+      "expect": true
+    },
+    {
+      "id": "answer_polar_sure",
+      "kind": "direct_answer",
+      "pending": "can someone summon me?",
+      "later": "sure, omw to the stone",
+      "same_speaker": false,
+      "expect": true
+    },
+    {
+      "id": "answer_topic_overlap",
+      "kind": "direct_answer",
+      "pending": "where is the first aid trainer?",
+      "later": "first aid trainer is upstairs in the inn",
+      "same_speaker": false,
+      "expect": true
+    },
+    {
+      "id": "answer_single_topic",
+      "kind": "direct_answer",
+      "pending": "water?",
+      "later": "water is on the vendor by the door",
+      "same_speaker": false,
+      "expect": true
+    },
+    {
+      "id": "answer_asker_withdraws",
+      "kind": "direct_answer",
+      "pending": "where is the first aid trainer?",
+      "later": "nvm found it",
+      "same_speaker": true,
+      "expect": true
+    },
+    {
+      "id": "answer_asker_never_mind",
+      "kind": "direct_answer",
+      "pending": "anyone know where the inn is?",
+      "later": "oh never mind",
+      "same_speaker": true,
+      "expect": true
+    },
+    {
+      "id": "aside_gate_exact",
+      "kind": "unrelated_aside",
+      "pending": "mybot you good to pull the next pack g001?",
+      "later": "brb getting food g001",
+      "same_speaker": false,
+      "expect": false
+    },
+    {
+      "id": "aside_one_shared_word",
+      "kind": "unrelated_aside",
+      "pending": "mybot you good to pull the next pack?",
+      "later": "that last pack was huge",
+      "same_speaker": false,
+      "expect": false
+    },
+    {
+      "id": "aside_loot",
+      "kind": "unrelated_aside",
+      "pending": "where is the first aid trainer?",
+      "later": "grats on the drop",
+      "same_speaker": false,
+      "expect": false
+    },
+    {
+      "id": "aside_asker_continues",
+      "kind": "unrelated_aside",
+      "pending": "anyone have water?",
+      "later": "also need food after this",
+      "same_speaker": true,
+      "expect": false
+    },
+    {
+      "id": "ambiguous_hmm",
+      "kind": "ambiguous_interjection",
+      "pending": "mybot you good to pull the next pack?",
+      "later": "hmm",
+      "same_speaker": false,
+      "expect": false
+    },
+    {
+      "id": "ambiguous_lol",
+      "kind": "ambiguous_interjection",
+      "pending": "mybot you good to pull the next pack?",
+      "later": "lol",
+      "same_speaker": false,
+      "expect": false
+    },
+    {
+      "id": "ambiguous_idk",
+      "kind": "ambiguous_interjection",
+      "pending": "where is the first aid trainer?",
+      "later": "idk",
+      "same_speaker": false,
+      "expect": false
+    },
+    {
+      "id": "ambiguous_counter_question",
+      "kind": "ambiguous_interjection",
+      "pending": "mybot you good to pull the next pack?",
+      "later": "which pack?",
+      "same_speaker": false,
+      "expect": false
+    },
+    {
+      "id": "ambiguous_question_mark",
+      "kind": "ambiguous_interjection",
+      "pending": "anyone have water?",
+      "later": "?",
+      "same_speaker": false,
+      "expect": false
+    },
+    {
+      "id": "limit_wh_answer_no_overlap",
+      "kind": "known_limitation",
+      "pending": "where is the first aid trainer?",
+      "later": "cathedral, by the stairs",
+      "same_speaker": false,
+      "expect": false,
+      "note": "a real answer with no shared topic word is not detected; the bot reply is still delivered (redundant)"
+    },
+    {
+      "id": "limit_polar_aside_starting_no",
+      "kind": "known_limitation",
+      "pending": "mybot you good to pull the next pack?",
+      "later": "no way, look at that mount",
+      "same_speaker": false,
+      "expect": true,
+      "note": "an aside that opens with yes/no after a yes/no question is treated as an answer; the bot reply is dropped (useful reply lost)"
+    },
+    {
+      "id": "uncertain_no_idea",
+      "kind": "ambiguous_interjection",
+      "pending": "is the boss up yet?",
+      "later": "no idea, just got here",
+      "same_speaker": false,
+      "expect": false,
+      "note": "overnight audit held-out h13: an uncertainty lead is not an answer"
+    },
+    {
+      "id": "uncertain_not_sure",
+      "kind": "ambiguous_interjection",
+      "pending": "mybot you good to pull the next pack?",
+      "later": "no not sure tbh",
+      "same_speaker": false,
+      "expect": false
+    },
+    {
+      "id": "answer_yeah_sure",
+      "kind": "direct_answer",
+      "pending": "can someone summon me?",
+      "later": "yeah sure",
+      "same_speaker": false,
+      "expect": true
+    }
+  ]
+}

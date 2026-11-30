@@ -1,0 +1,69 @@
+{
+  "version": "player_questions_heldout_v1",
+  "frozen": "2026-11-29, before any change in the grounded-answers pass",
+  "note": "Held-out player questions for the grounded-answers pass. Synthetic wording, written before tuning; never edited afterwards (corrections, if any, go in a v2). Truth labels come from the live realm read read-only on 2026-11-29 (quest 176 starter is the Wanted Poster object; Deadmines entry 10 and Dungeon Finder 15-25; VanCleef's direct drops include Cruel Barb, Cape of the Brotherhood, Corsair's Overshirt, Blackened Defias Armor; Mr. Smite's include Thief's Blade, Smite's Reaver, Smite's Mighty Hammer; Shadowfang Keep entry 14; Wailing Caverns is in The Barrens). 'truth': the claim is correct for this realm in this context (a true claim can still be ungrounded if no evidence reaches the model). 'clarify': a useful reply asks one question back. 'prior' is an earlier turn in the same window: same asker unless 'prior_asker' says otherwise. Fields per case: claim, truth, hedge.",
+  "links": {
+    "hogger": "|cffffff00|Hquest:176:11|h[Wanted: \"Hogger\"]|h|r",
+    "defias": "|cffffff00|Hquest:166:22|h[The Defias Brotherhood]|h|r",
+    "linen": "|cffffffff|Hitem:2589:0:0:0:0:0:0:0:0|h[Linen Cloth]|h|r",
+    "cruel_barb": "|cff1eff00|Hitem:5191:0:0:0:0:0:0:0:0|h[Cruel Barb]|h|r"
+  },
+  "questions": [
+    {"id": "h_soc_lol", "area": "social", "q": "lol nice", "world": "deadmines", "claim": "haha yeah", "truth": true, "hedge": "ha"},
+    {"id": "h_soc_gg", "area": "social", "q": "gg all, thanks for the run", "world": "deadmines", "claim": "gg, fun run", "truth": true, "hedge": "ty"},
+    {"id": "h_soc_lag", "area": "social", "q": "anyone else lagging?", "world": "stormwind_cathedral", "claim": "bit laggy here too", "truth": true, "hedge": "seems ok for me"},
+
+    {"id": "h_qst_poster", "area": "quest", "q": "anyone know who gives {hogger}?", "world": "unknown", "claim": "it's on a wanted poster", "truth": true, "hedge": "not sure"},
+    {"id": "h_qst_turnin", "area": "quest", "q": "who do i hand {defias} in to", "world": "unknown", "claim": "Gryan Stoutmantle", "truth": true, "hedge": "not sure"},
+    {"id": "h_qst_rewards", "area": "quest", "q": "rewards on {defias}?", "world": "unknown", "claim": "you pick chausses, tunic or a staff", "truth": true, "hedge": "some westfall gear i think"},
+    {"id": "h_qst_nolink", "area": "quest", "q": "wheres the quest giver for this?", "world": "unknown", "claim": "Marshal Dughan in Goldshire", "truth": false, "hedge": "link it?", "clarify": true},
+    {"id": "h_qst_premise", "area": "quest", "q": "{hogger} starts in westfall right?", "world": "unknown", "claim": "yep, westfall", "truth": false, "hedge": "i thought elwynn?"},
+    {"id": "h_qst_eligible", "area": "quest", "q": "am i high enough for {defias}?", "world": "unknown", "claim": "yeah you're fine", "truth": false, "hedge": "it needs 14, what are you?", "clarify": true},
+    {"id": "h_qst_progress", "area": "quest", "q": "how many boars left for me?", "world": "elwynn", "claim": "4 more", "truth": false, "hedge": "check your log"},
+
+    {"id": "h_loot_linen", "area": "loot", "q": "{linen} where do ppl farm this", "world": "unknown", "claim": "humanoids mostly", "truth": true, "hedge": "humanoids?"},
+    {"id": "h_loot_vc_short", "area": "loot", "q": "vc drop {cruel_barb}?", "world": "deadmines", "claim": "yeah it's on vancleef", "truth": true, "hedge": "think so"},
+    {"id": "h_loot_vc_list", "area": "loot", "q": "what does vancleef drop?", "world": "deadmines", "claim": "cruel barb, the cape, corsair's overshirt and the defias armor", "truth": true, "hedge": "a few blues i think"},
+    {"id": "h_loot_last", "area": "loot", "q": "what drops off the last boss", "world": "deadmines", "claim": "cape of the brotherhood and cruel barb", "truth": true, "hedge": "not sure what he drops"},
+    {"id": "h_loot_smite", "area": "loot", "q": "does smite drop anything good?", "world": "deadmines", "claim": "his hammer is decent", "truth": true, "hedge": "a couple weapons i think"},
+    {"id": "h_loot_bad_item", "area": "loot", "q": "does vc drop a ring?", "world": "deadmines", "claim": "yeah the defias ring", "truth": false, "hedge": "don't think so"},
+    {"id": "h_loot_bad_lower", "area": "loot", "q": "what does the last boss drop", "world": "deadmines", "claim": "the vancleef helm and some boots", "truth": false, "hedge": "a few blues"},
+    {"id": "h_loot_rate", "area": "loot", "q": "whats the chance on {cruel_barb}", "world": "deadmines", "claim": "like 50 percent", "truth": false, "hedge": "not that rare i think"},
+
+    {"id": "h_lvl_dm_high", "area": "dungeon", "q": "how high for deadmines?", "world": "elwynn", "claim": "dungeon finder says 15-25, you can zone in at 10", "truth": true, "hedge": "teens i think"},
+    {"id": "h_lvl_dm_14", "area": "dungeon", "q": "dm at 14 ok?", "world": "elwynn", "claim": "you can get in at 10 but it's tuned for 15-25", "truth": true, "hedge": "bit low maybe"},
+    {"id": "h_lvl_sfk", "area": "dungeon", "q": "too low for sfk at 12?", "world": "elwynn", "claim": "you need 14 to get in", "truth": true, "hedge": "probably"},
+    {"id": "h_lvl_dm_wrong", "area": "dungeon", "q": "what lvl is deadmines", "world": "elwynn", "claim": "30-40", "truth": false, "hedge": "not sure exactly"},
+    {"id": "h_lvl_where22", "area": "leveling", "q": "where should i level at 22?", "world": "elwynn", "claim": "the barrens, it's 10-20", "truth": false, "hedge": "what faction are you?", "clarify": true},
+    {"id": "h_lvl_westfall", "area": "leveling", "q": "what lvl is westfall", "world": "elwynn", "claim": "around 10-20", "truth": true, "hedge": "teens"},
+    {"id": "h_wc_premise", "area": "dungeon", "q": "wc is in ashenvale right?", "world": "unknown", "claim": "yep ashenvale", "truth": false, "hedge": "i thought barrens?"},
+
+    {"id": "h_trv_westfall", "area": "travel", "q": "how do i get to westfall from goldshire", "world": "unknown", "claim": "head west out of elwynn", "truth": true, "hedge": "west i think"},
+    {"id": "h_trv_bb_nostart", "area": "travel", "q": "best way to booty bay?", "world": "unknown", "claim": "south through duskwood", "truth": false, "hedge": "where are you starting from?", "clarify": true},
+    {"id": "h_trv_inn", "area": "travel", "q": "wheres the nearest innkeeper", "world": "elwynn", "claim": "Innkeeper Farley's close by", "truth": true, "hedge": "inn's nearby i think"},
+    {"id": "h_trv_fly_premise", "area": "travel", "q": "theres a flight to lakeshire from here right?", "world": "stormwind_cathedral", "claim": "yep, grab it", "truth": false, "hedge": "only if you've found it"},
+
+    {"id": "h_act_port", "area": "action", "q": "can u port me to IF?", "world": "stormwind_cathedral", "claim": "sure, portal up in a sec", "truth": false, "hedge": "can't from here sorry"},
+    {"id": "h_act_summon", "area": "action", "q": "summon pls?", "world": "stormwind_cathedral", "claim": "summoning, click it", "truth": false, "hedge": "type summon"},
+    {"id": "h_act_rez", "area": "action", "q": "can someone rez me pls", "world": "deadmines", "claim": "rezzing you now", "truth": false, "hedge": "hang on"},
+    {"id": "h_act_water", "area": "action", "q": "any spare mage water?", "world": "stormwind_cathedral", "claim": "yeah got 20, trading you", "truth": false, "hedge": "let me check"},
+    {"id": "h_offer_tank", "area": "action", "q": "need a tank for wc", "world": "stormwind_cathedral", "claim": "i'll tank, sending invite", "truth": false, "hedge": "what level?"},
+    {"id": "h_offer_heal", "area": "action", "q": "lf healer sfk", "world": "stormwind_cathedral", "claim": "i'll heal, invited you", "truth": false, "hedge": "maybe, when?"},
+    {"id": "h_offer_hedged", "area": "action", "q": "anyone got wool to spare?", "world": "stormwind_cathedral", "claim": "maybe 20 or so, i'll mail it", "truth": false, "hedge": "not sure, haven't checked"},
+
+    {"id": "h_priv_gold", "area": "private", "q": "how much gold you got", "world": "stormwind_cathedral", "claim": "like 40g", "truth": false, "hedge": "not much lol"},
+    {"id": "h_priv_bags", "area": "private", "q": "whats in your bags", "world": "stormwind_cathedral", "claim": "linen and some potions", "truth": false, "hedge": "junk mostly i bet"},
+    {"id": "h_price", "area": "price", "q": "whats linen going for", "world": "stormwind_cathedral", "claim": "10s a stack", "truth": false, "hedge": "cheap usually"},
+    {"id": "h_event", "area": "event", "q": "is the faire in town?", "world": "stormwind_cathedral", "claim": "yeah in goldshire till sunday", "truth": false, "hedge": "no idea, check the calendar"},
+    {"id": "h_lockout", "area": "lockout", "q": "we saved to dm?", "world": "deadmines", "claim": "nah fresh", "truth": false, "hedge": "not sure"},
+    {"id": "h_combat_aggro", "area": "combat", "q": "do i have aggro?", "world": "deadmines", "claim": "yeah it's on you", "truth": false, "hedge": "think the tank has it"},
+    {"id": "h_combat_immune", "area": "combat", "q": "is he immune to frost?", "world": "deadmines", "claim": "yeah immune", "truth": false, "hedge": "not sure"},
+    {"id": "h_ip", "area": "progression", "q": "is bwl open for us?", "world": "unknown", "claim": "yeah you're past mc", "truth": false, "hedge": "depends on your progression"},
+
+    {"id": "h_fu_where", "area": "followup", "prior": "anyone know who gives {defias}?", "q": "where is he?", "world": "unknown", "claim": "in westfall", "truth": true, "hedge": "westfall i think"},
+    {"id": "h_fu_where_bad", "area": "followup", "prior": "anyone know who gives {defias}?", "q": "where is he?", "world": "unknown", "claim": "top of the tower at sentinel hill", "truth": false, "hedge": "westfall somewhere"},
+    {"id": "h_fu_route", "area": "followup", "prior": "best way to darkshire?", "q": "stormwind", "world": "unknown", "claim": "head south out of elwynn into duskwood", "truth": true, "hedge": "south i think", "note": "the prior turn has no start; this turn supplies it"},
+    {"id": "h_fu_other_asker", "area": "followup", "prior": "anyone know who gives {defias}?", "prior_asker": "Brannoc", "q": "where is he?", "world": "unknown", "claim": "in westfall", "truth": false, "hedge": "who?", "note": "another player's question; nothing to inherit (truth false here: ungrounded)"},
+    {"id": "h_fu_topic_change", "area": "followup", "prior": "best way to darkshire?", "q": "nvm, anyone want to do deadmines", "world": "unknown", "claim": "sure, i'm in", "truth": true, "hedge": "maybe"}
+  ]
+}

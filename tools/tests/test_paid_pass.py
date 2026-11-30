@@ -56,7 +56,8 @@ def test_call_llm_records_usage_and_finish_reason():
     assert out == '{"message": "mana sec"}'
     usage = chatter_llm.last_call_usage()
     assert usage == {'prompt_tokens': 812, 'completion_tokens': 11, 'reasoning_tokens': 0, 'cached_tokens': 0,
-                     'finish_reason': 'stop'}
+                     'finish_reason': 'stop', 'provider_attempts': 1}
+    assert metadata['provider_attempts'] == '1'
     # Request-log metadata takes strings only.
     assert metadata['tokens_in'] == '812' and metadata['tokens_out'] == '11' and metadata['finish_reason'] == 'stop'
     after = chatter_llm.usage_totals()
@@ -70,7 +71,7 @@ def test_usage_missing_is_harmless():
     client.chat.completions.create.return_value = SimpleNamespace(
         choices=[SimpleNamespace(message=message, finish_reason='stop')], usage=None)
     assert chatter_llm.call_llm(client, 'hi', config(), label='x') == 'ok'
-    assert chatter_llm.last_call_usage() == {'finish_reason': 'stop'}
+    assert chatter_llm.last_call_usage() == {'finish_reason': 'stop', 'provider_attempts': 1}
 
 
 def test_failed_call_clears_last_usage():
@@ -188,11 +189,13 @@ def test_delivery_drops_reply_superseded_by_a_human_line():
     delivery = (src / 'LLMChatterDelivery.cpp').read_text(encoding='utf-8')
     shared = (src / 'LLMChatterShared.cpp').read_text(encoding='utf-8')
     player = (src / 'LLMChatterPlayer.cpp').read_text(encoding='utf-8')
-    # Both the Party and the General delivery branches check before sending.
-    assert delivery.count('ReactiveTurnSuperseded(row.reactiveAudience, row.reactiveTurn)') == 2
-    assert delivery.count('"superseded_by_human"') == 2
+    # Party and General check whether the newer line resolved the question
+    # (test_party_resolution.py, test_general_turns.py) before sending.
+    assert delivery.count('ReactiveTurnSuperseded(row.reactiveAudience, row.reactiveTurn)') == 0
+    assert delivery.count('PartyReplyDropReason(row.reactiveAudience, row.reactiveTurn)') == 1
+    assert delivery.count('ReactiveReplyDropReason(row.reactiveAudience, row.reactiveTurn)') == 1
     # Every stored human reactive line is noted ...
-    assert 'if (!isBot)\n        NoteReactiveHuman(audience);' in shared
-    # ... and General notes lines before its cooldown/chance gates return early.
-    general = player.index('NoteReactiveHuman(GeneralReactiveAudience(player, channel->GetName()));')
-    assert player.index('_generalChatCooldownsMutex);', general) - general < 1500  # the cooldown follows the note
+    assert 'if (!isBot)\n        NoteReactiveHumanLine(audience, speaker->GetGUID().GetCounter(), message);' in shared
+    # ... and General stores (and notes) every line before its cooldown/chance gates return early.
+    general = player.index('StoreReactiveChat(audience, player, false, safeMsg);')
+    assert player.index('_generalChatCooldownsMutex);', general) - general < 2500  # the cooldown follows the note

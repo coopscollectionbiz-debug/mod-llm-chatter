@@ -1,0 +1,31 @@
+{
+  "note": "Party command collisions by sender authority (LLMChatterCommandPolicy::CommandKeepsChatterOut and chatter_group._is_playerbot_command). authority: 2 = the bots' master or a GM (Playerbots ALLOW_ALL), 1 = another player with non-random bots (INVITE: only PlayerbotAI::IsAllowedCommand prefixes run), 0 = another player with random bots (TALK: nothing runs). keeps_out: Chatter stays silent. Source: mod-playerbots PlayerbotSecurity::LevelFor, PlayerbotAI::HandleCommandOnOwnerThread (INVITE gate, then IsAllowedCommand or ALLOW_ALL).",
+  "cases": [
+    {"text": "summon", "authority": 2, "keeps_out": true},
+    {"text": "summon", "authority": 0, "keeps_out": true},
+    {"text": "summon me pls", "authority": 2, "keeps_out": true},
+    {"text": "summon me pls", "authority": 0, "keeps_out": false},
+    {"text": "help me with this quest", "authority": 2, "keeps_out": true},
+    {"text": "help me with this quest", "authority": 1, "keeps_out": false},
+    {"text": "help me with this quest", "authority": 0, "keeps_out": false},
+    {"text": "drop rate on this?", "authority": 2, "keeps_out": true},
+    {"text": "drop rate on this?", "authority": 0, "keeps_out": false},
+    {"text": "who starts |cffffff00|Hquest:166:22|h[The Defias Brotherhood]|h|r?", "authority": 1, "keeps_out": true},
+    {"text": "who starts |cffffff00|Hquest:166:22|h[The Defias Brotherhood]|h|r?", "authority": 0, "keeps_out": false},
+    {"text": "who", "authority": 0, "keeps_out": true},
+    {"text": "who", "authority": 1, "keeps_out": true},
+    {"text": "lfg deadmines", "authority": 1, "keeps_out": true},
+    {"text": "chat is dead tonight", "authority": 0, "keeps_out": false},
+    {"text": "chat is dead tonight", "authority": 2, "keeps_out": true},
+    {"text": "wipe again lol", "authority": 0, "keeps_out": false},
+    {"text": "follow", "authority": 0, "keeps_out": true},
+    {"text": "follow", "authority": 2, "keeps_out": true},
+    {"text": "@heal follow", "authority": 0, "keeps_out": true},
+    {"text": "invite me to the group please", "authority": 1, "keeps_out": true},
+    {"text": "invite me to the group please", "authority": 0, "keeps_out": false},
+    {"text": "cast frostbolt on the skull", "authority": 2, "keeps_out": true},
+    {"text": "cast frostbolt on the skull", "authority": 0, "keeps_out": false},
+    {"text": "hello there", "authority": 2, "keeps_out": false},
+    {"text": "hello there", "authority": 0, "keeps_out": false}
+  ]
+}

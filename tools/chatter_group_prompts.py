@@ -447,6 +447,11 @@ def build_bot_greeting_prompt(
             f"- Don't mention your class or race\n"
             f"- Don't repeat or echo greetings "
             f"already in the chat history above\n"
+            # Join bursts: nearly every bot asked "what are we running?"
+            # (overnight audit replay, raid_forms windows).
+            f"- If anyone above already asked about the plan "
+            f"or destination, do not ask again; a plain "
+            f"greeting is enough\n"
         )
 
     if use_player_name:
@@ -1658,9 +1663,12 @@ def build_achievement_reaction_prompt(
     )
     if not bot_is_achiever:
         prompt += (
-            f"- Address {achiever_name} by name\n"
-            f"- This is THEIR achievement, not "
-            f"yours — congratulate them\n"
+            (f"- Address {achiever_name} by name\n"
+             f"- This is THEIR achievement, not "
+             f"yours — congratulate them\n")
+            if is_rp else
+            (f"- This is {achiever_name}'s achievement, not yours; "
+             f"use their name only if it reads naturally\n")
         )
     prompt += (
         f"- Reflect your personality traits\n"
@@ -1712,14 +1720,23 @@ def build_group_achievement_reaction_prompt(
 
     names_str = ', '.join(achiever_names)
     count = len(achiever_names)
-    achieve_context = (
-        f"Your whole group just earned the "
-        f"achievement \"{achievement_name}\"! "
-        f"{count} groupmates got it at once: "
-        f"{names_str}. Congratulate them all — "
-        f"this is a shared accomplishment worth "
-        f"celebrating together!"
-    )
+    if is_rp:
+        achieve_context = (
+            f"Your whole group just earned the "
+            f"achievement \"{achievement_name}\"! "
+            f"{count} groupmates got it at once: "
+            f"{names_str}. Congratulate them all — "
+            f"this is a shared accomplishment worth "
+            f"celebrating together!"
+        )
+    else:
+        # Normal mode: the scripted "Be excited!" / "worth celebrating" made
+        # reserved bots cheer (overnight audit). Warmth comes from the profile.
+        achieve_context = (
+            f"Your group just earned the achievement "
+            f"\"{achievement_name}\" ({count} groupmates "
+            f"at once: {names_str})."
+        )
 
     if is_rp:
         style = (
@@ -1730,9 +1747,10 @@ def build_group_achievement_reaction_prompt(
         )
     else:
         style = (
-            "Congratulate the group naturally in "
-            "party chat. Address them as a group, "
-            "not one by one. Be excited!"
+            "React in party chat in your own words, "
+            "as warm or as dry as you are and as the "
+            "achievement deserves. Talk to the group "
+            "as a whole, not one by one."
         )
 
     prompt = (

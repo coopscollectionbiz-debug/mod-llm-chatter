@@ -37,4 +37,12 @@ void RecordDeliveredProximityLine(
     std::string const& speakerName,
     std::string const& message);
 
+// /say question turns (LLMChatterSayTurnPolicy.h): true while a question
+// from this player is open, so ambient proximity chatter anchored on them is
+// held at delivery.
+bool IsProximitySayTurnHeld(uint32 playerGuid);
+void CountProximitySayTurnDeliveryHold();
+// say_turn counters for the delivery stats line, then reset.
+std::string ProximitySayTurnSummaryAndReset();
+
 #endif

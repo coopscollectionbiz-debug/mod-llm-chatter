@@ -4,7 +4,8 @@ N9/N10 moved statement and conversation
 processing from the bridge.
 """
 
-from chatter_rss import select_topic, attach_context, TOPIC_HINT
+from chatter_rss import select_topic, attach_context, release_unqueued, track_queue, TOPIC_HINT
+import chatter_subjects
 from chatter_relationships import ambient_context
 from chatter_surfaces import initiation_gate
 from chatter_personality import willing_to_speak
@@ -2005,6 +2006,15 @@ def _recent_human_general(db, zone_id):
         return []
 
 
+def _idle_count(key):
+    """Idle General opening accounting for the periodic diagnostics (counts only)."""
+    try:
+        from chatter_metrics import _bump
+        _bump(f'idle.{key}')
+    except Exception:
+        pass
+
+
 def _general_busy(db, request, config):
     reason = general_humans_active(_recent_human_general(db, request.get('zone_id', 0)), None, config)
     if reason:
@@ -2026,18 +2036,37 @@ def process_statement(
     mode = get_chatter_mode(config)
 
     if not willing_to_speak(bot['name'], bot['guid'], mode):
+        _idle_count('statement.not_willing')
         return True
     if _general_busy(db, request, config):
+        _idle_count('statement.humans_active')
         return True  # before RSS selection: a feed item waits for an opening
+    _idle_count('statement.open')
 
     # ZERO-TOKEN CAPITAL TEMPLATE - STATEMENT
     is_capital = _is_capital_city_name(
         bot.get('zone', '')
     )
 
+    # Capitals answer most idle openings with zero-token templates
+    # (CapitalTemplateChance, 100 by default), which never reached RSS
+    # selection: no feed story could be shared where players gather.
+    # Give the opening's one RSS check to the story first; the same
+    # chance, priority, cooldown and lifetime rules apply. A statement
+    # only: one bot shares it, nobody piles on.
+    rss_first, rss_checked = None, False
     if (
         is_capital
         and mode != 'roleplay'
+        and request.get('message_type', 'plain') == 'plain'
+    ):
+        rss_first = select_topic(config, [bot], 'ambient_statement')
+        rss_checked = True
+
+    if (
+        is_capital
+        and mode != 'roleplay'
+        and rss_first is None
         and _maybe_emit_city_template(
             db,
             config,
@@ -2062,13 +2091,17 @@ def process_statement(
     gossip_target = None
     gossip_target_type = None
 
+    subject_token = None
     if msg_type == "quest" or msg_type == "quest_reward":
         quests = query_zone_quests(
             config, zone_id, bot['level']
         )
-        if quests:
-            quest_data = random.choice(quests)
-        else:
+        # A quest General heard recently (or one another opener is about to
+        # deliver) does not restart the talk: pick another, or go plain.
+        quest_data, subject_token = chatter_subjects.pick_quest(
+            channel, zone_id, quests
+        )
+        if not quest_data:
             msg_type = "plain"  # Fallback
 
     if msg_type == "trade":
@@ -2145,7 +2178,9 @@ def process_statement(
             else GENERAL_CHAT_TOPICS
         )
         topic = random.choice(topic_pool)
-        if request.get('message_type', 'plain') == 'plain':
+        if rss_first is not None:
+            rss_selection = rss_first
+        elif request.get('message_type', 'plain') == 'plain' and not rss_checked:
             rss_selection = select_topic(config, [bot], 'ambient_statement')
         if rss_selection:
             topic = TOPIC_HINT
@@ -2177,6 +2212,7 @@ def process_statement(
             length_hint=rng_length,
         )
     elif msg_type == "quest":
+        chosen_topic = f"quest:{quest_data.get('quest_id')}"
         prompt = build_quest_statement_prompt(
             bot, quest_data, config,
             current_weather,
@@ -2185,6 +2221,7 @@ def process_statement(
             zone_id=zone_id,
         )
     elif msg_type == "quest_reward":
+        chosen_topic = f"quest:{quest_data.get('quest_id')}"
         prompt = build_quest_reward_statement_prompt(
             bot, quest_data, config,
             current_weather,
@@ -2272,7 +2309,10 @@ def process_statement(
             message, action=parsed.get('action')
         )
 
-        if is_too_similar(message, recent_msgs):
+        if not message or is_too_similar(message, recent_msgs):
+            # Nothing is queued: a reserved story stays available while fresh.
+            release_unqueued(rss_selection)
+            chatter_subjects.release(subject_token)
             return True
 
 
@@ -2295,6 +2335,8 @@ def process_statement(
             queue_id=request['id'],
             sequence=0,
         )
+        track_queue(request['id'], zone_meta)
+        chatter_subjects.track(subject_token, request['id'])
         if channel == 'general':
             maybe_queue_group_general_reaction(
                 db, config,
@@ -2306,6 +2348,8 @@ def process_statement(
             )
 
         return True
+    release_unqueued(rss_selection)   # provider failure or guard rejection
+    chatter_subjects.release(subject_token)
     return False
 
 
@@ -2402,15 +2446,18 @@ def process_conversation(
     gossip_target = None
     gossip_target_type = None
 
+    subject_token = None
     if msg_type == "quest":
         quests = query_zone_quests(
             config,
             request.get('zone_id', 0),
             bots[0]['level']
         )
-        if quests:
-            quest_data = random.choice(quests)
-        else:
+        # Shared with statements: same audience, same quest memory.
+        quest_data, subject_token = chatter_subjects.pick_quest(
+            channel, zone_id, quests
+        )
+        if not quest_data:
             msg_type = "plain"
 
     if msg_type == "trade":
@@ -2495,6 +2542,7 @@ def process_conversation(
             area_id=area_id,
         )
     elif msg_type == "quest":
+        chosen_topic = f"quest:{quest_data.get('quest_id')}"
         prompt = build_quest_conversation_prompt(
             bots, quest_data, config,
             current_weather,
@@ -2657,6 +2705,9 @@ def process_conversation(
                     queue_id=request['id'],
                     sequence=i,
                 )
+                if i == 0:
+                    track_queue(request['id'], zone_meta)
+                    chatter_subjects.track(subject_token, request['id'])
                 if channel == 'general':
                     maybe_queue_group_general_reaction(
                         db, config,
@@ -2672,4 +2723,8 @@ def process_conversation(
 
             db.commit()
             return True
+    # No conversation line was queued (provider failure, unparseable or
+    # rejected output): a reserved story stays available while fresh.
+    release_unqueued(rss_selection)
+    chatter_subjects.release(subject_token)
     return False

@@ -9,65 +9,79 @@ Pure data module with no logic and no chatter imports.
 # =============================================================================
 # Maps zone IDs to (min_level, max_level) for querying appropriate content
 ZONE_LEVELS = {
+    # Common 3.3.5 leveling ranges (the client's own quest-level spread;
+    # no 3.3.5 client or world table stores zone ranges). Corrected
+    # 2026-11-29: the old table had Duskwood 25-35, Redridge 18-30,
+    # Zangarmarsh 65-68 and Nagrand 60-64, among others.
     # Eastern Kingdoms
     1: (1, 10),      # Dun Morogh
     12: (1, 10),     # Elwynn Forest
+    85: (1, 10),     # Tirisfal Glades
+    3430: (1, 10),   # Eversong Woods
     38: (10, 20),    # Loch Modan
     40: (10, 20),    # Westfall
-    44: (18, 30),    # Redridge Mountains
-    46: (20, 30),    # Burning Steppes (actually higher but for variety)
-    47: (30, 40),    # The Hinterlands
-    51: (30, 40),    # Searing Gorge
-    85: (1, 10),     # Tirisfal Glades
     130: (10, 20),   # Silverpine Forest
+    3433: (10, 20),  # Ghostlands
+    44: (15, 25),    # Redridge Mountains
+    10: (18, 30),    # Duskwood
+    11: (20, 30),    # Wetlands
     267: (20, 30),   # Hillsbrad Foothills
-    33: (30, 40),    # Stranglethorn Vale
-    45: (35, 45),    # Arathi Highlands
-    3: (40, 50),     # Badlands
-    8: (45, 55),     # Swamp of Sorrows
-    4: (50, 60),     # Blasted Lands
-    139: (50, 60),   # Eastern Plaguelands
-    28: (50, 60),    # Western Plaguelands
-    41: (15, 25),    # Deadwind Pass
-    10: (25, 35),    # Duskwood
-    11: (30, 40),    # Wetlands
+    36: (30, 40),    # Alterac Mountains
+    45: (30, 40),    # Arathi Highlands
+    33: (30, 45),    # Stranglethorn Vale
+    3: (35, 45),     # Badlands
+    8: (35, 45),     # Swamp of Sorrows
+    47: (40, 50),    # The Hinterlands
+    51: (43, 50),    # Searing Gorge
+    4: (45, 55),     # Blasted Lands
+    46: (50, 58),    # Burning Steppes
+    28: (51, 58),    # Western Plaguelands
+    139: (53, 60),   # Eastern Plaguelands
+    41: (55, 60),    # Deadwind Pass
+    4080: (70, 70),  # Isle of Quel'Danas
 
     # Kalimdor
     14: (1, 10),     # Durotar
     215: (1, 10),    # Mulgore
     141: (1, 10),    # Teldrassil
+    3524: (1, 10),   # Azuremyst Isle
     148: (10, 20),   # Darkshore
-    17: (10, 20),    # The Barrens
-    331: (18, 28),   # Ashenvale
-    405: (15, 25),   # Desolace
+    3525: (10, 20),  # Bloodmyst Isle
+    17: (10, 25),    # The Barrens
+    406: (15, 27),   # Stonetalon Mountains
+    331: (18, 30),   # Ashenvale
     400: (25, 35),   # Thousand Needles
+    405: (30, 40),   # Desolace
     15: (35, 45),    # Dustwallow Marsh
     357: (40, 50),   # Feralas
     440: (40, 50),   # Tanaris
     16: (45, 55),    # Azshara
     361: (48, 55),   # Felwood
     490: (48, 55),   # Un'Goro Crater
-    493: (50, 60),   # Moonglade
+    493: (55, 60),   # Moonglade
     618: (55, 60),   # Winterspring
     1377: (55, 60),  # Silithus
 
     # Outland
     3483: (58, 63),  # Hellfire Peninsula
-    3518: (60, 64),  # Nagrand
+    3521: (60, 64),  # Zangarmarsh
     3519: (62, 65),  # Terokkar Forest
-    3520: (64, 67),  # Shadowmoon Valley
-    3521: (65, 68),  # Zangarmarsh
-    3522: (67, 70),  # Blade's Edge Mountains
+    3518: (64, 67),  # Nagrand
+    3522: (65, 68),  # Blade's Edge Mountains
     3523: (67, 70),  # Netherstorm
+    3520: (67, 70),  # Shadowmoon Valley
 
     # Northrend
     3537: (68, 72),  # Borean Tundra
     495: (68, 72),   # Howling Fjord
-    394: (71, 75),   # Grizzly Hills
-    3711: (73, 76),  # Sholazar Basin
+    65: (71, 75),    # Dragonblight
+    394: (73, 75),   # Grizzly Hills
     66: (74, 77),    # Zul'Drak
-    67: (76, 80),    # Storm Peaks
+    3711: (76, 78),  # Sholazar Basin
+    2817: (77, 80),  # Crystalsong Forest
+    67: (77, 80),    # Storm Peaks
     210: (77, 80),   # Icecrown
+    4197: (77, 80),  # Wintergrasp
 }
 
 # Zone coordinate boundaries for accurate mob queries
@@ -1731,7 +1745,20 @@ GENERAL_CHAT_TOPICS = [
     'giving an opinion about rested XP',
     'commenting on farming being repetitive',
     'giving a plain opinion about daily quests',
+    # Occasional low-key off-topic remarks, the way players drift in General.
+    # Part of the same uniform pool (about 1 plain idle line in 10), not a
+    # quota. Each is one passing line: no backstory, no question to the
+    # channel, no recommendation, and nothing anyone has to answer.
+    'a passing remark that you are tired, without explaining why',
+    'a passing remark about the snack or drink you have next to you',
+    'a passing remark about the music you have on while playing',
+    'a passing remark about another game you played recently, without recommending it',
+    'a passing remark about a food you like, without describing where you are',
+    'a passing remark that you will have to log off soon for something ordinary',
 ]
+
+# The off-topic entries above (selection audits and tests count them).
+GENERAL_OFFTOPIC_TOPICS = frozenset(t for t in GENERAL_CHAT_TOPICS if t.startswith('a passing remark'))
 
 # Normal-mode private party chatter.
 #
@@ -2425,10 +2452,10 @@ PROXIMITY_PLAYER_CHAT_TOPICS = [
     'joking about forgetting why they came to town',
     'commenting that the nearby bench looks suspiciously popular',
     'making a gentle joke about a strange character name',
-    'mentioning that real life briefly interrupted their route',
+    'mentioning they had to step away from the keyboard for a moment',
     'asking how everyone is doing without forcing conversation',
     'commenting that it is nice to see the area active',
-    'sharing a small, harmless real-life aside while waiting',
+    'a passing remark about the snack, drink or music next to the keyboard while waiting',
     'making a dry comment about another routine trip to the bank',
 ]
 
@@ -3953,7 +3980,7 @@ GUILD_CHAT_TOPICS = [
     "making a self-deprecating joke about navigation",
     "asking what music people listen to while playing",
     "mentioning a snack or drink during a quiet moment",
-    "talking about playing after work, school, or family responsibilities",
+    "mentioning only having a little time to play tonight",
     "asking whether anyone else is staying up later than planned",
     "commenting on how different the game feels with a friendly guild",
     "remembering an unexpectedly funny wipe",

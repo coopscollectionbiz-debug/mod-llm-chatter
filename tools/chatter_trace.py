@@ -41,6 +41,12 @@ def record(**fields):
             record_skip(f"reply.{fields['outcome']}")
     except Exception:
         pass
+    try:
+        # Rollout observability: the same content-free fields, joined to the event.
+        from chatter_evallog import record_decision
+        record_decision(fields)
+    except Exception:
+        pass
     if not _enabled:
         return
     safe = {k: v for k, v in fields.items() if k in _ALLOWED}

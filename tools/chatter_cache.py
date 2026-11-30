@@ -345,6 +345,13 @@ def _insert_cached_response(
         )
     )
     db.commit()
+    try:
+        # Links the row to the precache generation for utilization reports.
+        from chatter_evallog import record_cache
+        record_cache(cache_id=getattr(cursor, 'lastrowid', None), category=cat, bot_guid=int(bot_guid),
+                     ttl_seconds=int(ttl_seconds))
+    except Exception:
+        pass
 
 
 def refill_precache_pool(db, client, config):

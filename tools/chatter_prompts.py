@@ -171,7 +171,7 @@ def generate_conversation_mood_sequence(
     return [random.choice(RP_MOODS) for _ in range(message_count)]
 
 
-# Conversation length labels â€” short descriptions
+# Conversation length labels - short descriptions
 # mapped to rough character counts for the LLM.
 CONV_LENGTHS = [
     "very short (under 40 chars)",
@@ -446,6 +446,10 @@ def build_plain_statement_prompt(
     """Build a dynamically varied prompt for a plain statement."""
     mode = get_chatter_mode(config) if config else 'normal'
     is_rp = (mode == 'roleplay')
+    from chatter_constants import GENERAL_OFFTOPIC_TOPICS
+    # A passing off-topic remark stays off-topic: "talking about the game"
+    # made the model drag every one back to WoW (gate 4 sample, 8/12).
+    offtopic = not is_rp and topic in GENERAL_OFFTOPIC_TOPICS
     parts = []
 
     if is_rp:
@@ -473,8 +477,10 @@ def build_plain_statement_prompt(
             f"The message must make sense to strangers who are not "
             f"traveling, fighting, questing, waiting, or coordinating "
             f"with you. Speak as "
-            f"a player talking about the game — not "
-            f"roleplaying your character."
+            + ("a player making a passing remark that is not about the "
+               "game; do not tie it back to WoW — not "
+               if offtopic else "a player talking about the game — not ")
+            + f"roleplaying your character."
         )
 
     if topic:
@@ -554,6 +560,12 @@ def build_plain_statement_prompt(
         guidelines.append(
             "No game terms, abbreviations, "
             "or OOC references"
+        )
+    elif offtopic:
+        guidelines.append(
+            "One passing line as a player at the keyboard, "
+            "not your character; no backstory, no question "
+            "to the channel, nothing anyone has to answer"
         )
     else:
         guidelines.append(
@@ -1216,7 +1228,7 @@ def build_plain_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message - do NOT skip any participant"
         )
     if is_rp:
         guidelines.append(
@@ -1662,7 +1674,7 @@ def build_quest_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message - do NOT skip any participant"
         )
     guidelines.append(
         "STRICT: Each message MUST be under 120 "
@@ -1901,7 +1913,7 @@ def build_event_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message - do NOT skip any participant"
         )
     if is_rp:
         guidelines.append(
@@ -2423,7 +2435,7 @@ def build_spell_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message - do NOT skip any participant"
         )
     guidelines.append(
         "STRICT: Each message MUST be under 120 "
@@ -2787,7 +2799,7 @@ def build_trade_conversation_prompt(
     if bot_count > 2:
         guidelines.append(
             f"EVERY speaker MUST have at least one "
-            f"message â€” do NOT skip any participant"
+            f"message - do NOT skip any participant"
         )
     guidelines.append(
         "STRICT: Each message MUST be under 120 "

@@ -204,6 +204,11 @@ def test_reply_delays_use_full_shared_pacing():
             return_value=12,
         ),
         patch.object(
+            chatter_guild_player.random,
+            'uniform',
+            return_value=0.0,
+        ),
+        patch.object(
             chatter_guild_player,
             'calculate_dynamic_delay',
             return_value=17.0,
@@ -215,12 +220,26 @@ def test_reply_delays_use_full_shared_pacing():
             config,
         )
 
-    assert delays == [12.0, 29.0, 46.0]
+    # A short first reply is capped by reading plus typing time
+    # (2 + 12/15 + 12/6 = 4.8 s) instead of the 12 s window roll.
+    assert [round(d, 2) for d in delays] == [4.8, 21.8, 38.8]
     assert pacing.call_count == 2
     assert all(
         call.kwargs['responsive'] is False
         for call in pacing.call_args_list
     )
+
+
+def test_long_first_reply_keeps_the_configured_window():
+    long_reply = {'name': 'Aliss', 'message': 'x' * 120}
+    config = {'LLMChatter.GuildChatter.PlayerReplies.FirstDelayMin': 8,
+              'LLMChatter.GuildChatter.PlayerReplies.FirstDelayMax': 20}
+    with (
+        patch.object(chatter_guild_player.random, 'randint', return_value=12),
+        patch.object(chatter_guild_player.random, 'uniform', return_value=0.0),
+    ):
+        delays = chatter_guild_player._reply_delays([long_reply], 'Hello guild.', config)
+    assert delays == [12.0]
 
 
 def test_addressed_bot_is_primary_responder():

@@ -559,9 +559,11 @@ static DeliveryOutcome DeliverRow(
                 dropReasonOut = "stale_party_audience";
                 return DeliveryOutcome::Dropped;
             }
-            if (ReactiveTurnSuperseded(row.reactiveAudience, row.reactiveTurn))
+            // Party: only a newer human line that resolves the question drops it.
+            if (std::string const partyDrop = PartyReplyDropReason(row.reactiveAudience, row.reactiveTurn);
+                !partyDrop.empty())
             {
-                dropReasonOut = "superseded_by_human";
+                dropReasonOut = partyDrop;
                 return DeliveryOutcome::Dropped;
             }
             if (!withinDeadline())
@@ -592,23 +594,36 @@ static DeliveryOutcome DeliverRow(
                 dropReasonOut = "stale_general_audience";
                 return DeliveryOutcome::Dropped;
             }
-            if (ReactiveTurnSuperseded(row.reactiveAudience, row.reactiveTurn))
+            // General: a question stays open through an unrelated aside; a
+            // resolving human line (answer or withdrawal) drops the reply.
+            if (std::string const generalDrop = ReactiveReplyDropReason(row.reactiveAudience, row.reactiveTurn);
+                !generalDrop.empty())
             {
-                dropReasonOut = "superseded_by_human";
+                dropReasonOut = generalDrop;
                 return DeliveryOutcome::Dropped;
             }
             if (!withinDeadline())
                 return DeliveryOutcome::Expired;
-            if (!bot->IsInChannel(destination))
+            bool const listedBefore = bot->IsInChannel(destination);
+            if (!listedBefore)
                 destination->JoinChannel(bot, "");
             if (!LLMChatterChannelCompat::CanSpeakOrUnknown(destination, bot->GetGUID()))
             {
+                // Content-free diagnostic: which membership view disagreed.
+                LOG_INFO("module",
+                    "[LLMChatter] General speaker refused by channel: bot={} listed_before={} "
+                    "listed_after={} channel_players={} team={} zone={} level={}",
+                    bot->GetGUID().GetCounter(), listedBefore ? 1 : 0, bot->IsInChannel(destination) ? 1 : 0,
+                    destination->GetNumPlayers(), static_cast<uint32>(bot->GetTeamId()), bot->GetZoneId(),
+                    bot->GetLevel());
                 dropReasonOut = "reactive_speaker_cannot_use_channel";
                 return DeliveryOutcome::Dropped;
             }
             if (!withinDeadline())
                 return DeliveryOutcome::Expired;
             destination->Say(bot->GetGUID(), processedMessage, LANG_UNIVERSAL);
+            // The asker now has a conversation thread in this General audience.
+            NoteReactiveThread(row.reactiveAudience, eventSubjectGuid);
         }
         StoreReactiveChat(row.reactiveAudience, bot, true, message);
         return DeliveryOutcome::Sent;
@@ -643,6 +658,13 @@ static DeliveryOutcome DeliverRow(
             : !bot || !bot->IsInWorld();
     std::string dropReason = botUnavailable
         ? "speaker_unavailable" : "";
+    if ((channel == "msay" || channel == "myell")
+        && !sLLMChatterConfig->_npcSpeechEnable)
+    {
+        // Rows queued before NPC speech was turned off.
+        botUnavailable = true;
+        dropReason = "npc_speech_disabled";
+    }
 
     ObjectGuid playerObjGuid =
         ObjectGuid::Create<HighGuid::Player>(
@@ -686,6 +708,18 @@ static DeliveryOutcome DeliverRow(
             anchorPlayer = nullptr;
             botUnavailable = true;
             dropReason = "anchor_player_invalid";
+        }
+        else if ((eventType == "proximity_say"
+                || eventType == "proximity_conversation")
+            && IsProximitySayTurnHeld(playerGuid))
+        {
+            // Ambient chatter around a player whose /say question is
+            // still open: that turn has one responder.
+            bot = nullptr;
+            anchorPlayer = nullptr;
+            botUnavailable = true;
+            dropReason = "say_turn_hold";
+            CountProximitySayTurnDeliveryHold();
         }
         else if (channel == "say"
             && !IsProximityPlayerbotEligible(
@@ -1863,7 +1897,8 @@ void ReportDiagnostics(time_t now)
         "batches={} selected={} max_batch={} delivered={} "
         "retried={} deferred={} guard_skipped={} "
         "fetch_ms_avg={} fetch_ms_max={} process_us_avg={} "
-        "process_us_max={} dropped=[{}]",
+        "process_us_max={} dropped=[{}] general_ingress=[{}] "
+        "say_turn=[{}]",
         interval, _diag.fetches, _diag.rowsFetched,
         _diag.batches, _diag.selected, _diag.maxBatch,
         _diag.delivered, _diag.retried, _diag.deferred,
@@ -1872,7 +1907,8 @@ void ReportDiagnostics(time_t now)
             ? _diag.fetchLatencyTotalMs / _diag.fetches : 0,
         _diag.fetchLatencyMaxMs,
         _diag.batches ? _diag.callbackTotalUs / _diag.batches : 0,
-        _diag.callbackMaxUs, drops);
+        _diag.callbackMaxUs, drops, GeneralIngressSummaryAndReset(),
+        ProximitySayTurnSummaryAndReset());
 
     _diag = DeliveryDiagnostics();
 

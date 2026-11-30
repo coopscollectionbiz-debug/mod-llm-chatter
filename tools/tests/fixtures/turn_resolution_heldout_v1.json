@@ -1,0 +1,25 @@
+{
+  "about": "Held-out turn-taking cases for the Party/General resolver (PartyLineResolves / line_resolves). Written 2026-11-28 after gate 4, never used for tuning. 'truth' is what a careful human moderator would want: true = the queued bot reply is now redundant; false = a useful reply should still be sent. Synthetic text only.",
+  "cases": [
+    {"id": "h01", "kind": "answer_different_words", "pending": "where can i repair around here?", "later": "the blacksmith by the inn fixes gear", "same_speaker": false, "truth": true},
+    {"id": "h02", "kind": "answer_different_words", "pending": "what level do you need for deadmines?", "later": "like 17 or so", "same_speaker": false, "truth": true},
+    {"id": "h03", "kind": "answer_different_words", "pending": "how do i get to ironforge from here?", "later": "take the tram in the dwarven district", "same_speaker": false, "truth": true},
+    {"id": "h04", "kind": "answer_shared_words", "pending": "anyone know where the flight master is?", "later": "flight master is up the hill past the bank", "same_speaker": false, "truth": true},
+    {"id": "h05", "kind": "answer_polar", "pending": "is the boss up yet?", "later": "yep just respawned", "same_speaker": false, "truth": true},
+    {"id": "h06", "kind": "answer_polar_negative", "pending": "can anyone craft linen bags?", "later": "nah my tailoring is too low", "same_speaker": false, "truth": true},
+    {"id": "h07", "kind": "answer_polar_unled", "pending": "do we need a healer for this?", "later": "definitely, the last boss hits hard", "same_speaker": false, "truth": true},
+    {"id": "h08", "kind": "withdrawal", "pending": "where do i turn this quest in?", "later": "oh wait figured it out", "same_speaker": true, "truth": true},
+    {"id": "h09", "kind": "withdrawal", "pending": "anyone have a spare bag?", "later": "never mind, bought one", "same_speaker": true, "truth": true},
+    {"id": "h10", "kind": "aside_topical_shared", "pending": "where can i learn mining?", "later": "mining is so boring honestly", "same_speaker": false, "truth": false},
+    {"id": "h11", "kind": "aside_topical_two_shared", "pending": "where is the auction house in stormwind?", "later": "stormwind auction house prices are insane today", "same_speaker": false, "truth": false},
+    {"id": "h12", "kind": "aside_unrelated", "pending": "is the boss up yet?", "later": "anyone want to duel later", "same_speaker": false, "truth": false},
+    {"id": "h13", "kind": "aside_no_led", "pending": "is the boss up yet?", "later": "no idea, just got here", "same_speaker": false, "truth": false},
+    {"id": "h14", "kind": "aside_yes_led_unrelated", "pending": "can someone summon me?", "later": "yes!! finally got my mount", "same_speaker": false, "truth": false},
+    {"id": "h15", "kind": "ambiguous", "pending": "where do i turn this quest in?", "later": "same question tbh", "same_speaker": false, "truth": false},
+    {"id": "h16", "kind": "ambiguous", "pending": "can anyone craft linen bags?", "later": "maybe", "same_speaker": false, "truth": false},
+    {"id": "h17", "kind": "asker_follow_up", "pending": "where do i turn this quest in?", "later": "it's the one about the wolves", "same_speaker": true, "truth": false},
+    {"id": "h18", "kind": "asker_thanks_other", "pending": "is the boss up yet?", "later": "ty", "same_speaker": true, "truth": false},
+    {"id": "h19", "kind": "counter_question", "pending": "how do i get to ironforge from here?", "later": "alliance or horde?", "same_speaker": false, "truth": false},
+    {"id": "h20", "kind": "answer_with_question_mark", "pending": "what level do you need for deadmines?", "later": "around 17? at least that's what i did it at", "same_speaker": false, "truth": true}
+  ]
+}

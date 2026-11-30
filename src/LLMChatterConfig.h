@@ -230,6 +230,7 @@ public:
     uint32   _nearbyObjectCooldown;
     uint32   _nearbyObjectScanRadius;
     uint32   _nearbyObjectNameCooldown;
+    uint32   _nearbyObjectStationaryYards;
     uint32   _nearbyObjectMaxObjects;
     bool     _facingEnable;
 
@@ -320,6 +321,10 @@ public:
 
     // Proximity chatter
     bool _proxChatterEnable;
+    // NPCs never get model-generated speech unless this is on: no NPC
+    // /say or ambient speakers, no NPC emote verbal reactions, no boss
+    // lines. Bots still speak. (LLMChatter.NPCSpeech.Enable)
+    bool _npcSpeechEnable;
     bool _proxChatterEnableInDungeons;
     bool _proxChatterEnableInRaids;
     uint32 _proxChatterScanInterval;

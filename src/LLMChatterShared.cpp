@@ -4,6 +4,7 @@
 
 #include "LLMChatterShared.h"
 
+#include "LLMChatterChannelCompat.h"
 #include "LLMChatterConfig.h"
 #include "LLMChatterDeliveryPolicy.h"
 #include "AsyncCallbackProcessor.h"
@@ -18,6 +19,7 @@
 #include "Log.h"
 #include "Map.h"
 #include "MotionMaster.h"
+#include "ObjectAccessor.h"
 #include "Player.h"
 #include "Playerbots.h"
 #include "RandomPlayerbotMgr.h"
@@ -30,6 +32,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <deque>
 #include <unordered_map>
 #include <utf8.h>
 
@@ -1790,7 +1793,13 @@ bool CanSpeakInGeneralChannel(Player* bot)
             == std::string::npos)
             continue;
 
-        return bot->IsInChannel(channel);
+        // The same test delivery applies (Channel::CanSpeak: the channel's own
+        // member list and mute flag). The player's channel list alone admitted
+        // a bot the channel did not have, which delivery then refused as
+        // reactive_speaker_cannot_use_channel (staging, 2026-11-29).
+        return bot->IsInChannel(channel)
+            && LLMChatterChannelCompat::CanSpeakOrUnknown(
+                channel, bot->GetGUID());
     }
 
     return false;
@@ -2800,6 +2809,36 @@ std::unordered_map<uint32, uint64> ReactiveGroupEpochs;
 std::unordered_map<uint32, std::chrono::steady_clock::time_point> LastPartyReactiveTurn;
 std::unordered_map<std::string, uint64> LatestReactiveHuman;
 std::unordered_map<std::string, std::chrono::steady_clock::time_point> LatestReactiveHumanAt;
+
+// Party question resolution (LLMChatterDeliveryPolicy::PartyLineResolves).
+// Shapes hold word hashes and flags only, never the line text.
+struct PartyTurnRecord
+{
+    std::string audience;
+    uint32 asker = 0;
+    LLMChatterDeliveryPolicy::PartyLineShape shape;
+};
+struct PartyHumanLine
+{
+    uint64 seq = 0;
+    uint32 speaker = 0;
+    LLMChatterDeliveryPolicy::PartyLineShape shape;
+};
+constexpr size_t PartyLinesPerAudience = 16;
+std::unordered_map<std::string, PartyTurnRecord> PartyTurns;
+std::unordered_map<std::string, std::deque<PartyHumanLine>> PartyHumanLines;
+
+uint64 NoteReactiveHumanLocked(std::string const& audience)
+{
+    if (LatestReactiveHuman.size() > 8192)
+        LatestReactiveHuman.clear();  // bounded; at worst one redundant reply is not dropped
+    if (LatestReactiveHumanAt.size() > 8192)
+        LatestReactiveHumanAt.clear();
+    uint64 const seq = ++ReactiveSequence;
+    LatestReactiveHuman[audience] = seq;
+    LatestReactiveHumanAt[audience] = std::chrono::steady_clock::now();
+    return seq;
+}
 }
 
 std::string const& ReactiveProcessEpochId()
@@ -2829,12 +2868,101 @@ void NoteReactiveHuman(std::string const& audience)
     if (audience.empty())
         return;
     std::lock_guard lock(ReactiveGroupMutex);
-    if (LatestReactiveHuman.size() > 8192)
-        LatestReactiveHuman.clear();  // bounded; at worst one redundant reply is not dropped
-    if (LatestReactiveHumanAt.size() > 8192)
-        LatestReactiveHumanAt.clear();
-    LatestReactiveHuman[audience] = ++ReactiveSequence;
-    LatestReactiveHumanAt[audience] = std::chrono::steady_clock::now();
+    NoteReactiveHumanLocked(audience);
+}
+
+void NoteReactiveHumanLine(std::string const& audience, uint32 speakerGuid, std::string const& message)
+{
+    if (audience.empty())
+        return;
+    // Party and General keep line shapes for answer-versus-aside decisions.
+    bool const party = audience.rfind("party:", 0) == 0 || audience.rfind("general:", 0) == 0;
+    // Shape outside the lock: a bounded scan of one chat line.
+    LLMChatterDeliveryPolicy::PartyLineShape shape;
+    if (party)
+        shape = LLMChatterDeliveryPolicy::ShapePartyLine(message);
+    std::lock_guard lock(ReactiveGroupMutex);
+    uint64 const seq = NoteReactiveHumanLocked(audience);
+    if (!party)
+        return;
+    if (PartyHumanLines.size() > 2048)
+        PartyHumanLines.clear();  // bounded; affected replies fall back to content-blind supersession
+    auto& lines = PartyHumanLines[audience];
+    lines.push_back({seq, speakerGuid, std::move(shape)});
+    while (lines.size() > PartyLinesPerAudience)
+        lines.pop_front();
+}
+
+void RegisterPartyReactiveTurn(std::string const& audience, std::string const& turn, uint32 askerGuid,
+    std::string const& message)
+{
+    if (audience.empty() || turn.empty())
+        return;
+    PartyTurnRecord record{audience, askerGuid, LLMChatterDeliveryPolicy::ShapePartyLine(message)};
+    std::lock_guard lock(ReactiveGroupMutex);
+    if (PartyTurns.size() > 4096)
+        PartyTurns.clear();  // bounded; affected replies fall back to content-blind supersession
+    PartyTurns[turn] = std::move(record);
+}
+
+std::string PartyReplyDropReason(std::string const& audience, std::string const& turn)
+{
+    return ReactiveReplyDropReason(audience, turn);
+}
+
+namespace
+{
+std::array<std::atomic<uint32>, size_t(GeneralIngress::Count)> GeneralIngressCounts{};
+char const* const GeneralIngressNames[] = {
+    "raid_or_bg", "not_speakable", "addon", "prefix", "cooldown", "chance", "no_bots", "audience_too_long",
+    "speaker_unavailable", "thread",
+    "queued"};
+}
+
+void CountGeneralIngress(GeneralIngress reason)
+{
+    if (reason < GeneralIngress::Count)
+        GeneralIngressCounts[size_t(reason)].fetch_add(1, std::memory_order_relaxed);
+}
+
+std::string GeneralIngressSummaryAndReset()
+{
+    std::string out;
+    for (size_t i = 0; i < size_t(GeneralIngress::Count); ++i)
+    {
+        uint32 const n = GeneralIngressCounts[i].exchange(0, std::memory_order_relaxed);
+        if (!n)
+            continue;
+        if (!out.empty())
+            out += ',';
+        out += std::string(GeneralIngressNames[i]) + "=" + std::to_string(n);
+    }
+    return out;
+}
+
+std::string ReactiveReplyDropReason(std::string const& audience, std::string const& turn)
+{
+    std::lock_guard lock(ReactiveGroupMutex);
+    auto const latest = LatestReactiveHuman.find(audience);
+    if (latest == LatestReactiveHuman.end() ||
+        !LLMChatterDeliveryPolicy::TurnSupersededBy(turn, ReactiveProcessEpoch, latest->second))
+        return {};  // no human spoke after the turn
+    uint64 const turnSeq = LLMChatterDeliveryPolicy::TurnSequence(turn, ReactiveProcessEpoch);
+    auto const pending = PartyTurns.find(turn);
+    auto const lines = PartyHumanLines.find(audience);
+    // Without the turn's shape, or when the kept lines no longer reach back to
+    // the turn, fall back to the previous content-blind rule.
+    if (pending == PartyTurns.end() || pending->second.audience != audience || lines == PartyHumanLines.end() ||
+        lines->second.empty() || lines->second.front().seq >= turnSeq)
+        return "superseded_by_human";
+    if (!pending->second.shape.question)
+        return "superseded_by_human";  // a reaction, not a question: the moment passed
+    for (PartyHumanLine const& line : lines->second)
+        if (line.seq > turnSeq &&
+            LLMChatterDeliveryPolicy::PartyLineResolves(pending->second.shape, pending->second.asker,
+                line.shape, line.speaker))
+            return "answered_by_human";
+    return {};  // an aside or ambiguous interjection: the question is still open
 }
 
 bool ReactiveHumanSpokeWithin(std::string const& audience, uint32 seconds)
@@ -2867,6 +2995,48 @@ bool HasRecentPartyReactiveTurn(uint32 groupId, uint32 seconds)
     auto const turn = LastPartyReactiveTurn.find(groupId);
     return turn != LastPartyReactiveTurn.end() &&
         std::chrono::steady_clock::now() - turn->second < std::chrono::seconds(seconds);
+}
+
+namespace
+{
+std::mutex ReactiveThreadMutex;
+std::unordered_map<std::string, std::chrono::steady_clock::time_point> ReactiveThreads;
+}
+
+void NoteReactiveThread(std::string const& audience, uint32 askerGuid)
+{
+    if (audience.empty() || !askerGuid)
+        return;
+    std::lock_guard lock(ReactiveThreadMutex);
+    if (ReactiveThreads.size() > 4096)
+        ReactiveThreads.clear();   // bounded; an open thread only skips a chance roll
+    ReactiveThreads[audience + "#" + std::to_string(askerGuid)] = std::chrono::steady_clock::now();
+}
+
+bool ReactiveThreadOpen(std::string const& audience, uint32 askerGuid, uint32 seconds)
+{
+    if (audience.empty() || !askerGuid || !seconds)
+        return false;
+    std::lock_guard lock(ReactiveThreadMutex);
+    auto const it = ReactiveThreads.find(audience + "#" + std::to_string(askerGuid));
+    return it != ReactiveThreads.end()
+        && std::chrono::steady_clock::now() - it->second < std::chrono::seconds(seconds);
+}
+
+bool PartyHumanSpokeRecently(Group* group, uint32 seconds)
+{
+    if (!group || !seconds)
+        return false;
+    if (HasRecentPartyReactiveTurn(group->GetGUID().GetCounter(), seconds))
+        return true;
+    for (Group::MemberSlot const& slot : group->GetMemberSlots())
+    {
+        Player* member = ObjectAccessor::FindConnectedPlayer(slot.guid);
+        if (member && !IsPlayerBot(member)
+            && ReactiveHumanSpokeWithin(PartyReactiveAudience(group, slot.guid), seconds))
+            return true;
+    }
+    return false;
 }
 
 std::string PartyReactiveAudience(Group* group, ObjectGuid member)
@@ -2904,7 +3074,7 @@ std::string GeneralReactiveAudience(Player* player, std::string const& channelNa
 void StoreReactiveChat(std::string const& audience, Player* speaker, bool isBot, std::string const& message)
 {
     if (!isBot)
-        NoteReactiveHuman(audience);
+        NoteReactiveHumanLine(audience, speaker->GetGUID().GetCounter(), message);
     CharacterDatabase.Execute(
         "INSERT INTO llm_reactive_chat_history (audience,speaker_guid,speaker_name,is_bot,message) "
         "VALUES ('{}',{},'{}',{},'{}')", EscapeString(audience), speaker->GetGUID().GetCounter(),

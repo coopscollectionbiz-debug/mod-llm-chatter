@@ -1,0 +1,16 @@
+{
+  "about": "Frozen General cases: does a newer human line in the channel resolve the pending question? Synthetic text only. expect=true means the queued bot reply is redundant and is dropped (answered_by_human); false means it stays eligible. Same rule as Party (LLMChatterDeliveryPolicy::PartyLineResolves).",
+  "cases": [
+    {"id": "gate_answer", "kind": "direct_answer", "pending": "anyone you good to pull the next pack g401?", "later": "yeah he's full, go g401", "same_speaker": false, "expect": true},
+    {"id": "answer_shared_words", "kind": "direct_answer", "pending": "anyone know where the wool drops?", "later": "wool drops off humanoids mostly", "same_speaker": false, "expect": true},
+    {"id": "answer_bank", "kind": "direct_answer", "pending": "where is the bank in stormwind?", "later": "stormwind bank is in the trade district", "same_speaker": false, "expect": true},
+    {"id": "asker_withdraws", "kind": "direct_answer", "pending": "anyone selling linen?", "later": "nvm got some", "same_speaker": true, "expect": true},
+    {"id": "gate_aside", "kind": "unrelated_aside", "pending": "anyone you good to pull the next pack g401?", "later": "brb getting food g401", "same_speaker": false, "expect": false},
+    {"id": "topical_aside_shared_keyword", "kind": "unrelated_aside", "pending": "anyone know where the wool drops?", "later": "wool prices on the ah are wild today", "same_speaker": false, "expect": false},
+    {"id": "aside_lfg", "kind": "unrelated_aside", "pending": "where is the bank in stormwind?", "later": "lfg deadmines need healer", "same_speaker": false, "expect": false},
+    {"id": "ambiguous_lol", "kind": "ambiguous_interjection", "pending": "anyone selling linen?", "later": "lol", "same_speaker": false, "expect": false},
+    {"id": "ambiguous_counter_question", "kind": "ambiguous_interjection", "pending": "where is the bank in stormwind?", "later": "which bank?", "same_speaker": false, "expect": false},
+    {"id": "limit_answer_without_question_words", "kind": "known_limitation", "pending": "where is the bank in stormwind?", "later": "trade district, by the gryphons", "same_speaker": false, "expect": false, "note": "a real answer sharing fewer than two topic words is not detected; the bot reply is still sent (redundant)"},
+    {"id": "limit_no_led_aside_after_polar", "kind": "known_limitation", "pending": "anyone selling linen?", "later": "no way, did you see that mount", "same_speaker": false, "expect": true, "note": "a yes/no-led aside after a yes/no question counts as an answer; a useful reply is lost"}
+  ]
+}

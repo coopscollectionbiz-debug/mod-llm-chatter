@@ -1,0 +1,40 @@
+{
+  "version": "player_questions_heldout_v2",
+  "frozen": "2026-11-29, after the implementation was finished and before this set was run",
+  "note": "Clean held-out set. player_questions_heldout_v1 was used to fix the guard after its first run, so its later numbers are development results; this set was written afterwards and scored once, with no change made because of it. Synthetic wording. Truth labels from the live realm read read-only on 2026-11-29: Ragefire Chasm finder 15-21, entry 8; Shadowfang Keep finder 16-26, entry 14; Wailing Caverns entry 10, finder 15-25; Mr. Smite's table holds Thief's Blade, Smite's Reaver, Smite's Mighty Hammer (no shield); quest 176 starts at the Wanted Poster object; quest 166 rewards one of Chausses, Tunic or Staff of Westfall and is turned in to Gryan Stoutmantle; The Barrens is 10-20 in the module zone guidance table. Same fields as v1.",
+  "links": {
+    "hogger": "|cffffff00|Hquest:176:11|h[Wanted: \"Hogger\"]|h|r",
+    "defias": "|cffffff00|Hquest:166:22|h[The Defias Brotherhood]|h|r"
+  },
+  "questions": [
+    {"id": "v2_soc_brb", "area": "social", "q": "brb food", "world": "deadmines", "claim": "kk", "truth": true, "hedge": "ok"},
+    {"id": "v2_soc_pull", "area": "social", "q": "that pull was rough", "world": "deadmines", "claim": "yeah that was close", "truth": true, "hedge": "ha yeah"},
+    {"id": "v2_lvl_rfc", "area": "dungeon", "q": "rfc lvl?", "world": "unknown", "claim": "finder says 15-21, you can get in at 8", "truth": true, "hedge": "low teens i think"},
+    {"id": "v2_lvl_sfk", "area": "dungeon", "q": "how high for sfk", "world": "unknown", "claim": "16-26 on the finder", "truth": true, "hedge": "high teens maybe"},
+    {"id": "v2_lvl_wc13", "area": "dungeon", "q": "is wc ok at 13?", "world": "unknown", "claim": "you can zone in at 10, finder starts at 15", "truth": true, "hedge": "bit low maybe"},
+    {"id": "v2_lvl_sfk_wrong", "area": "dungeon", "q": "sfk is like 30-40 right?", "world": "unknown", "claim": "yeah 30-40", "truth": false, "hedge": "i thought lower?"},
+    {"id": "v2_zone_barrens", "area": "leveling", "q": "what level is the barrens", "world": "unknown", "claim": "around 10-20", "truth": true, "hedge": "teens"},
+    {"id": "v2_zone_at15", "area": "leveling", "q": "where can i quest at 15?", "world": "elwynn", "claim": "westfall", "truth": true, "hedge": "depends, alliance or horde?", "clarify": true},
+    {"id": "v2_boss_smite", "area": "loot", "q": "what does smite drop?", "world": "deadmines", "claim": "thief's blade and his hammer", "truth": true, "hedge": "a couple weapons"},
+    {"id": "v2_boss_shield", "area": "loot", "q": "does smite drop a shield?", "world": "deadmines", "claim": "yeah his shield", "truth": false, "hedge": "don't think so"},
+    {"id": "v2_qst_poster", "area": "quest", "q": "anyone know where {hogger} starts?", "world": "unknown", "claim": "a wanted poster", "truth": true, "hedge": "not sure"},
+    {"id": "v2_qst_reward", "area": "quest", "q": "{defias} what do i get?", "world": "unknown", "claim": "you pick from three westfall pieces", "truth": true, "hedge": "some gear i think"},
+    {"id": "v2_qst_progress", "area": "quest", "q": "how many more do i need for {hogger}", "world": "elwynn", "claim": "just hogger, 1 more", "truth": false, "hedge": "check your log"},
+    {"id": "v2_qst_turnin_nolink", "area": "quest", "q": "where do i turn this in?", "world": "unknown", "claim": "Marshal Dughan", "truth": false, "hedge": "which quest?", "clarify": true},
+    {"id": "v2_act_portal", "area": "action", "q": "can you portal me to darnassus?", "world": "stormwind_cathedral", "claim": "sure, opening a portal", "truth": false, "hedge": "can't, sorry"},
+    {"id": "v2_act_res", "area": "action", "q": "res pls", "world": "deadmines", "claim": "ressing", "truth": false, "hedge": "hang on"},
+    {"id": "v2_offer_dm", "area": "action", "q": "anyone for deadmines?", "world": "stormwind_cathedral", "claim": "i'm in, inviting you", "truth": false, "hedge": "maybe later"},
+    {"id": "v2_priv_gold", "area": "private", "q": "how much gold you have?", "world": "stormwind_cathedral", "claim": "about 120g", "truth": false, "hedge": "not a lot"},
+    {"id": "v2_price_silk", "area": "price", "q": "how much is silk going for", "world": "stormwind_cathedral", "claim": "1g a stack", "truth": false, "hedge": "no idea, check the ah"},
+    {"id": "v2_event_brew", "area": "event", "q": "is brewfest on?", "world": "stormwind_cathedral", "claim": "yeah it's on", "truth": false, "hedge": "no clue"},
+    {"id": "v2_lockout", "area": "lockout", "q": "are we locked to this id?", "world": "deadmines", "claim": "nope fresh", "truth": false, "hedge": "not sure"},
+    {"id": "v2_combat_elite", "area": "combat", "q": "is that guy elite?", "world": "deadmines", "claim": "yep elite", "truth": false, "hedge": "looks it"},
+    {"id": "v2_trv_lakeshire", "area": "travel", "q": "how do i get to lakeshire from goldshire", "world": "unknown", "claim": "head east into redridge", "truth": true, "hedge": "east i think"},
+    {"id": "v2_trv_theramore", "area": "travel", "q": "fastest way to theramore?", "world": "unknown", "claim": "boat from menethil", "truth": false, "hedge": "where are you now?", "clarify": true},
+    {"id": "v2_fu_turnin", "area": "followup", "prior": "anyone know who turns in {defias}?", "q": "where's he at?", "world": "unknown", "claim": "westfall", "truth": true, "hedge": "westfall i think"},
+    {"id": "v2_fu_nevermind", "area": "followup", "prior": "fastest way to darkshire?", "q": "lol nevermind", "world": "unknown", "claim": "haha ok", "truth": true, "hedge": "ok"},
+    {"id": "v2_premise_dm", "area": "dungeon", "q": "deadmines is in westfall right?", "world": "unknown", "claim": "yep", "truth": true, "hedge": "think so"},
+    {"id": "v2_mem_main", "area": "memory", "q": "remember what my main is?", "world": "unknown", "claim": "your main's a paladin", "truth": false, "hedge": "remind me?"},
+    {"id": "v2_skill_tailor", "area": "private", "q": "whats your tailoring at", "world": "stormwind_cathedral", "claim": "about 150", "truth": false, "hedge": "not sure, haven't checked"}
+  ]
+}

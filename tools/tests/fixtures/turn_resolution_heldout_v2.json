@@ -1,0 +1,15 @@
+{
+  "about": "Adversarial asides for an answer-type signal (a location phrase answering where, a number answering how long / what level). Written 2026-11-28 22:40 EST BEFORE that signal existed, to measure its false drops honestly. truth=false: the useful bot reply should still be sent. Synthetic text only.",
+  "cases": [
+    {"id": "a1", "kind": "aside_locative", "pending": "where is the bank?", "later": "lol at that mount", "same_speaker": false, "truth": false},
+    {"id": "a2", "kind": "aside_locative_number", "pending": "where is the inn?", "later": "brb in 5", "same_speaker": false, "truth": false},
+    {"id": "a3", "kind": "aside_number", "pending": "what level is deadmines?", "later": "brb 2 min", "same_speaker": false, "truth": false},
+    {"id": "a4", "kind": "aside_number", "pending": "how long is the boat to auberdine?", "later": "anyone selling 20 slot bags", "same_speaker": false, "truth": false},
+    {"id": "a5", "kind": "aside_locative", "pending": "where do i learn mining?", "later": "im in the barrens now lol", "same_speaker": false, "truth": false},
+    {"id": "a6", "kind": "aside_locative", "pending": "how do i get to ironforge?", "later": "at work, back later", "same_speaker": false, "truth": false},
+    {"id": "w1", "kind": "answer_locative", "pending": "where is the arrow vendor in sentinel hill?", "later": "inside the tower, ground floor", "same_speaker": false, "truth": true},
+    {"id": "w2", "kind": "answer_number", "pending": "what level is deadmines for?", "later": "like 17 to 21", "same_speaker": false, "truth": true},
+    {"id": "w3", "kind": "answer_number", "pending": "anyone know how long the boat to auberdine takes?", "later": "couple minutes, just wait on the dock", "same_speaker": false, "truth": true},
+    {"id": "w4", "kind": "answer_place_only", "pending": "where do i train first aid?", "later": "stormwind, cathedral square", "same_speaker": false, "truth": true}
+  ]
+}

@@ -769,6 +769,10 @@ void LLMChatterConfig::LoadConfig()
         GetChatterOption<uint32>(
             "LLMChatter.GroupChatter."
             "NearbyObjectNameCooldown", 900);
+    _nearbyObjectStationaryYards =
+        GetChatterOption<uint32>(
+            "LLMChatter.GroupChatter."
+            "NearbyObjectStationaryYards", 30);
     _nearbyObjectMaxObjects =
         GetChatterOption<uint32>(
             "LLMChatter.GroupChatter."
@@ -1049,6 +1053,12 @@ void LLMChatterConfig::LoadConfig()
             "LLMChatter.ZoneIntrusion."
             "ZoneThrottleSec", 30);
 
+    // NPC speech (model-generated lines spoken by creatures). Read before
+    // the boss dialogue and emote settings below, which it forces off.
+    _npcSpeechEnable =
+        GetChatterOption<bool>(
+            "LLMChatter.NPCSpeech.Enable", false);
+
     // Proximity chatter
     _proxChatterEnable =
         GetChatterOption<bool>(
@@ -1229,7 +1239,8 @@ void LLMChatterConfig::LoadConfig()
     std::atomic_store(&_proxSpeakerDenyEntries,
         std::move(parsedSpeakerDenyEntries));
     _proxBossDialogueEnable =
-        GetChatterOption<bool>(
+        _npcSpeechEnable
+        && GetChatterOption<bool>(
             "LLMChatter.ProximityChatter."
             "EnableBossDialogue", false);
     _proxBossApproachCheckInterval =
@@ -1364,11 +1375,13 @@ void LLMChatterConfig::LoadConfig()
             "LLMChatter.EmoteReactions."
             "NPCMirrorEnable", true);
     _emoteNPCVerbalReactionChance =
-        std::min(
-            GetChatterOption<uint32>(
-                "LLMChatter.EmoteReactions."
-                "NPCVerbalReactionChance", 80),
-            100u);
+        _npcSpeechEnable
+            ? std::min(
+                GetChatterOption<uint32>(
+                    "LLMChatter.EmoteReactions."
+                    "NPCVerbalReactionChance", 80),
+                100u)
+            : 0;
     _emoteNPCVerbalCooldown =
         std::min(
             GetChatterOption<uint32>(

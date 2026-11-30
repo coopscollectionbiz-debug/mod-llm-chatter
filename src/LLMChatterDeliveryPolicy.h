@@ -6,8 +6,10 @@
 #define MOD_LLM_CHATTER_DELIVERY_POLICY_H
 
 #include <cstdint>
+#include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 namespace LLMChatterDeliveryPolicy
 {
@@ -65,6 +67,162 @@ inline bool TurnSupersededBy(std::string_view turn, std::string_view epoch, uint
     return latestHumanSeq > seq;
 }
 
+// -- Party: does a newer human line resolve the pending question? ------------
+// Content-blind supersession dropped every useful Party reply when a human
+// made an unrelated aside (staging: 11/11). A Party reply to a QUESTION is now
+// dropped only on a conservative sign that the newer line answers it:
+//   - another human answers a yes/no question with a yes/no lead
+//     ("yeah he's full, go"), or
+//   - another human's statement repeats two or more of the question's topic
+//     words (one when the question has a single topic word), or
+//   - the asker withdraws it ("nvm", "found it", "got it").
+// Anything else (an aside, "hmm", "lol", "idk", a counter-question) leaves the
+// reply in place. Non-question turns keep content-blind supersession.
+// Only 32-bit word hashes and flags are kept, never the line itself.
+struct PartyLineShape
+{
+    bool question = false;     // '?' anywhere, or starts with a wh-word
+    bool polar = false;        // a question with no wh-word (yes/no)
+    bool answerLead = false;   // first word is a yes/no answer
+    bool withdrawal = false;   // "nvm", "never mind", "found it", "got it", ...
+    std::vector<uint32_t> topic;  // hashes of content words (3+ letters, not stopwords)
+};
+
+inline uint32_t PartyWordHash(std::string_view word)
+{
+    uint32_t h = 2166136261u;
+    for (char c : word)
+    {
+        h ^= uint8_t(c);
+        h *= 16777619u;
+    }
+    return h;
+}
+
+inline bool PartyIsWordChar(char c)
+{
+    unsigned char const u = static_cast<unsigned char>(c);
+    return (u >= 'a' && u <= 'z') || (u >= 'A' && u <= 'Z') || u == '\'' || u >= 0x80;
+}
+
+template <size_t N>
+inline bool PartyIn(std::string_view word, std::string_view const (&set)[N])
+{
+    for (std::string_view candidate : set)
+        if (word == candidate)
+            return true;
+    return false;
+}
+
+inline PartyLineShape ShapePartyLine(std::string_view text)
+{
+    static constexpr std::string_view wh[] = {
+        "what", "where", "who", "whom", "whose", "which", "when", "why", "how", "wheres", "whats", "hows"};
+    static constexpr std::string_view answers[] = {
+        "yes", "yeah", "yep", "yup", "yea", "ya", "yah", "ye", "no", "nope", "nah", "naw", "sure", "ofc",
+        "correct", "affirmative", "negative"};
+    static constexpr std::string_view stop[] = {
+        "the", "and", "you", "your", "are", "for", "can", "any", "anyone", "does", "did", "was", "were",
+        "will", "would", "should", "could", "have", "has", "had", "that", "this", "with", "what", "where",
+        "who", "whom", "whose", "which", "when", "why", "how", "wheres", "whats", "hows", "all", "not",
+        "but", "get", "got", "just", "now", "too", "out", "off", "its", "it's", "i'm", "im", "yeah", "yes",
+        "nah", "nope", "yep", "yup", "sure", "lol", "lmao", "omg", "idk", "hmm", "hmmm", "brb", "tbh",
+        "there", "here", "then", "them", "they", "him", "her", "his", "she", "our", "we're", "you're",
+        "don't", "dont", "isn't", "go", "one", "some", "also", "really", "still", "about", "from", "into",
+        "like", "know", "need", "want", "going", "gonna", "let", "lets", "let's", "ok", "okay", "good"};
+    PartyLineShape shape;
+    std::vector<std::string> words;
+    std::string word;
+    for (size_t i = 0; i <= text.size(); ++i)
+    {
+        char const c = i < text.size() ? text[i] : ' ';
+        if (c == '?')
+            shape.question = true;
+        if (PartyIsWordChar(c))
+        {
+            word += (c >= 'A' && c <= 'Z') ? char(c - 'A' + 'a') : c;
+            continue;
+        }
+        while (!word.empty() && word.front() == '\'')
+            word.erase(word.begin());
+        while (!word.empty() && word.back() == '\'')
+            word.pop_back();
+        if (!word.empty() && words.size() < 64)
+            words.push_back(word);
+        word.clear();
+    }
+    bool hasWh = false;
+    for (std::string const& w : words)
+        if (PartyIn(w, wh))
+            hasWh = true;
+    if (!words.empty() && PartyIn(words.front(), wh))
+        shape.question = true;
+    shape.polar = shape.question && !hasWh;
+    shape.answerLead = !words.empty() && PartyIn(words.front(), answers);
+    // "no idea", "no clue", "not sure", "nope no idea": an uncertainty lead is
+    // not an answer (overnight audit held-out case h13).
+    if (shape.answerLead)
+    {
+        static constexpr std::string_view unsure[] = {"idea", "clue", "idk", "dunno", "clueless"};
+        for (size_t i = 1; i < words.size() && i <= 3; ++i)
+            if (PartyIn(words[i], unsure) ||
+                (words[i] == "not" && i + 1 < words.size() && i + 1 <= 3 && words[i + 1] == "sure"))
+                shape.answerLead = false;
+    }
+    for (size_t i = 0; i < words.size(); ++i)
+    {
+        std::string_view const w = words[i];
+        std::string_view const next = i + 1 < words.size() ? std::string_view(words[i + 1]) : std::string_view();
+        if (w == "nvm" || w == "nevermind" || w == "nm" || (w == "never" && next == "mind") ||
+            ((w == "found" || w == "got" || w == "figured") && next == "it") ||
+            (w == "forget" && next == "it") || (w == "all" && next == "good"))
+            shape.withdrawal = true;
+        if (w.size() >= 3 && !PartyIn(w, stop))
+        {
+            uint32_t const h = PartyWordHash(w);
+            bool seen = false;
+            for (uint32_t t : shape.topic)
+                seen = seen || t == h;
+            if (!seen && shape.topic.size() < 16)
+                shape.topic.push_back(h);
+        }
+    }
+    return shape;
+}
+
+// True when `later` (spoken after the pending turn) resolves `pending`.
+inline bool PartyLineResolves(PartyLineShape const& pending, uint32_t askerGuid,
+    PartyLineShape const& later, uint32_t laterSpeakerGuid)
+{
+    if (laterSpeakerGuid == askerGuid)
+        return later.withdrawal;
+    if (pending.polar && later.answerLead)
+        return true;
+    if (later.question)
+        return false;
+    size_t shared = 0;
+    for (uint32_t a : pending.topic)
+        for (uint32_t b : later.topic)
+            shared += a == b ? 1 : 0;
+    return shared >= (pending.topic.size() == 1 ? 1u : 2u);
+}
+
+// Parsed sequence of a turn from this process ("<epoch>:<seq>"), or 0.
+inline uint64_t TurnSequence(std::string_view turn, std::string_view epoch)
+{
+    size_t const colon = turn.rfind(':');
+    if (colon == std::string_view::npos || colon == 0 || colon + 1 >= turn.size() || turn.substr(0, colon) != epoch)
+        return 0;
+    uint64_t seq = 0;
+    for (char c : turn.substr(colon + 1))
+    {
+        if (c < '0' || c > '9' || seq > (UINT64_MAX - 9) / 10)
+            return 0;
+        seq = seq * 10 + uint64_t(c - '0');
+    }
+    return seq;
+}
+
 enum class DispatchDecision
 {
     Send,
@@ -108,7 +266,9 @@ inline std::string BuildFetchSql(bool priorityOrder, uint32_t limit, uint32_t ex
         "WHERE lt.event_id = m.event_id AND lt.sequence > m.sequence "
         "AND lt.delivered = 0)) AS has_later_line, "
         "TIMESTAMPDIFF(MICROSECOND, NOW(6), CASE "
-        "WHEN e.event_type IN ('player_general_msg','bot_group_player_msg') "
+        // Whispers too: they carry the same expires_at (Whisper.ExpirySeconds);
+        // with deliver_at + 60 s a reply could arrive after its 20 s window.
+        "WHEN e.event_type IN ('player_general_msg','bot_group_player_msg','bot_player_whisper') "
         "THEN DATE_SUB(e.expires_at, INTERVAL 1 MICROSECOND) "
         "ELSE DATE_ADD(m.deliver_at, INTERVAL " + expiry + " SECOND) END) AS remaining_us, "
         "JSON_UNQUOTE(JSON_EXTRACT(IF(JSON_VALID(e.extra_data),e.extra_data,'{}'),"

@@ -114,8 +114,50 @@ std::string NewReactiveTurn();
 // a queued Party/General reply whose turn is older than the latest one.
 void NoteReactiveHuman(std::string const& audience);
 bool ReactiveTurnSuperseded(std::string const& audience, std::string const& turn);
+// NoteReactiveHuman plus, for Party audiences, the line's shape (word hashes
+// and flags, never text) for PartyReplyDropReason.
+void NoteReactiveHumanLine(std::string const& audience, uint32 speakerGuid, std::string const& message);
+// Remember a Party turn's question shape when its event is queued.
+void RegisterPartyReactiveTurn(std::string const& audience, std::string const& turn, uint32 askerGuid,
+    std::string const& message);
+// Party delivery: "answered_by_human" when a newer human line resolves the
+// pending question, "superseded_by_human" for a non-question turn (or when the
+// shape is unknown), and "" when the reply should still be sent.
+std::string PartyReplyDropReason(std::string const& audience, std::string const& turn);
+// The same rule for any reactive audience whose turns registered a shape
+// (Party and General): "answered_by_human", "superseded_by_human" or "".
+std::string ReactiveReplyDropReason(std::string const& audience, std::string const& turn);
+
+// General ingress diagnostics: why a human General line did or did not become
+// an event. Counts only (no text, no names); reported and reset with the
+// delivery stats line.
+enum class GeneralIngress : uint8
+{
+    RaidOrBattleground,
+    NotSpeakable,
+    Addon,
+    Prefix,
+    Cooldown,
+    Chance,
+    NoBots,
+    AudienceTooLong,
+    SpeakerUnavailable,  // per bot: not usable in the asker's General channel
+    Thread,              // the line continues a live conversation thread (chance and cooldown skipped)
+    Queued,
+    Count
+};
+void CountGeneralIngress(GeneralIngress reason);
+std::string GeneralIngressSummaryAndReset();
 // A human spoke in this audience within the last `seconds` (0 disables).
 bool ReactiveHumanSpokeWithin(std::string const& audience, uint32 seconds);
+// Conversation threads: a bot reply to `askerGuid` was delivered in this
+// reactive audience. ReactiveThreadOpen is true while the newest such reply is
+// younger than `seconds` (in memory, bounded).
+void NoteReactiveThread(std::string const& audience, uint32 askerGuid);
+bool ReactiveThreadOpen(std::string const& audience, uint32 askerGuid, uint32 seconds);
+// A human group member spoke in party (or a party reply turn opened) within
+// the last `seconds`: unprompted party remarks wait (in memory, no query).
+bool PartyHumanSpokeRecently(Group* group, uint32 seconds);
 // Worldserver process identity embedded in every reactive audience/turn.
 std::string const& ReactiveProcessEpochId();
 std::string GetChatterBotRoleName(Player* player);

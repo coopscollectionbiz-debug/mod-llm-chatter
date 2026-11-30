@@ -1,0 +1,695 @@
+{
+"captured": "2026-11-29T09:58:35",
+"note": "Read-only results of the knowledge engine's SQL on the live realm world DB for question_inventory.py replay (merged across candidates). World data only.",
+"query_ms": {
+"(SELECT 'npc' AS type, ct.entry, ct.name FROM creature_queststarter s JOIN creature_template ct ON ct.entry = s.id WHERE s.quest = %s LIMIT 5) UNION ALL (SELECT 'object' AS type, gt.entry, gt.name FROM gameobject_queststarter s JOIN gameobject_template gt ON gt.entry = s.id WHERE s.quest = %s LIMIT 5) | [166, 166]": 1.5,
+"(SELECT 'npc' AS type, ct.entry, ct.name FROM creature_queststarter s JOIN creature_template ct ON ct.entry = s.id WHERE s.quest = %s LIMIT 5) UNION ALL (SELECT 'object' AS type, gt.entry, gt.name FROM gameobject_queststarter s JOIN gameobject_template gt ON gt.entry = s.id WHERE s.quest = %s LIMIT 5) | [176, 176]": 1.2,
+"SELECT 'item' AS type, entry, name FROM item_template WHERE startquest = %s LIMIT 3 | [166]": 15.0,
+"SELECT 'item' AS type, entry, name FROM item_template WHERE startquest = %s LIMIT 3 | [176]": 13.6,
+"SELECT COUNT(*) AS n FROM conditions WHERE SourceTypeOrReferenceId IN (1,4,10) AND SourceEntry = %s | [2589]": 0.8,
+"SELECT COUNT(*) AS n FROM conditions WHERE SourceTypeOrReferenceId IN (1,4,10) AND SourceEntry = %s | [5191]": 0.9,
+"SELECT COUNT(*) AS n FROM conditions WHERE SourceTypeOrReferenceId IN (19,20) AND SourceEntry = %s | [166]": 0.5,
+"SELECT COUNT(*) AS n FROM conditions WHERE SourceTypeOrReferenceId IN (19,20) AND SourceEntry = %s | [176]": 0.4,
+"SELECT COUNT(*) AS n FROM quest_template WHERE LogTitle = %s AND ID <> %s | [\"The Defias Brotherhood\", 166]": 5.6,
+"SELECT COUNT(*) AS n FROM quest_template WHERE LogTitle = %s AND ID <> %s | [\"Wanted:  \\\"Hogger\\\"\", 176]": 5.0,
+"SELECT DISTINCT ct.entry, ct.name FROM creature c JOIN creature_template ct ON ct.entry = c.id WHERE c.map = %s AND (ct.rank = 3 OR ct.entry IN (SELECT creditEntry FROM instance_encounters WHERE creditType = 0)) LIMIT 16 | [36]": 1.5,
+"SELECT DISTINCT ct.entry, ct.name, ct.difficulty_entry_1, ct.difficulty_entry_2, ct.difficulty_entry_3 FROM creature c JOIN creature_template ct ON ct.entry = c.id WHERE c.map = %s AND (ct.rank = 3 OR ct.entry IN (SELECT creditEntry FROM instance_encounters WHERE creditType = 0)) LIMIT 24 | [36]": 0.9,
+"SELECT Entry FROM reference_loot_template WHERE Item = %s AND Reference = 0 LIMIT 40 | [2589]": 3.6,
+"SELECT Entry FROM reference_loot_template WHERE Item = %s AND Reference = 0 LIMIT 40 | [5191]": 3.0,
+"SELECT Entry FROM reference_loot_template WHERE Reference IN (%s) LIMIT 40 | [44007]": 2.6,
+"SELECT ID AS id, LogTitle AS name FROM quest_template WHERE ID IN (%s) | [155]": 0.4,
+"SELECT Name_Lang_enUS AS name, MinLevel, MaxLevel, Target_Level FROM lfgdungeons_dbc WHERE MapID = %s LIMIT 3 | [33]": 0.2,
+"SELECT Name_Lang_enUS AS name, MinLevel, MaxLevel, Target_Level FROM lfgdungeons_dbc WHERE MapID = %s LIMIT 3 | [36]": 0.4,
+"SELECT creditEntry FROM instance_encounters WHERE creditType = 0 AND lastEncounterDungeon > 0 AND creditEntry IN (%s,%s,%s,%s,%s,%s) LIMIT 2 | [644, 1763, 647, 639, 646, 645]": 0.4,
+"SELECT ct.entry, ct.name, ct.rank, l.Chance, l.Reference, l.GroupId, l.QuestRequired, l.LootMode FROM creature_loot_template l JOIN creature_template ct ON ct.lootid = l.Entry WHERE ((l.Item = %s AND l.Reference = 0) OR l.Reference IN (%s)) LIMIT 12 | [2589, 44007]": 0.5,
+"SELECT ct.entry, ct.name, ct.rank, l.Chance, l.Reference, l.GroupId, l.QuestRequired, l.LootMode FROM creature_loot_template l JOIN creature_template ct ON ct.lootid = l.Entry WHERE (l.Item = %s AND l.Reference = 0) LIMIT 12 | [5191]": 24.0,
+"SELECT ct.name FROM instance_encounters ie JOIN creature_template ct ON ct.entry = ie.creditEntry WHERE ie.creditType = 0 AND ie.lastEncounterDungeon > 0 AND ie.creditEntry IN (%s,%s,%s,%s,%s,%s) LIMIT 2 | [644, 1763, 647, 639, 646, 645]": 0.6,
+"SELECT ct.name FROM npc_vendor v JOIN creature_template ct ON ct.entry = v.entry WHERE v.item = %s LIMIT 4 | [2589]": 4.2,
+"SELECT ct.name FROM npc_vendor v JOIN creature_template ct ON ct.entry = v.entry WHERE v.item = %s LIMIT 4 | [5191]": 4.7,
+"SELECT ct.name, ct.subname, c.position_x AS x, c.position_y AS y FROM creature c JOIN creature_template ct ON ct.entry = c.id WHERE c.map = %s AND c.position_x BETWEEN %s AND %s AND c.position_y BETWEEN %s AND %s AND (ct.npcflag & %s) <> 0 LIMIT 30 | [0, -9860.0, -9060.0, -340.0, 460.0, 65536]": 26.3,
+"SELECT difficulty, min_level, max_level FROM dungeon_access_template WHERE map_id = %s ORDER BY difficulty LIMIT 4 | [33]": 0.3,
+"SELECT difficulty, min_level, max_level FROM dungeon_access_template WHERE map_id = %s ORDER BY difficulty LIMIT 4 | [36]": 0.6,
+"SELECT entry AS id, name AS name FROM item_template WHERE entry IN (%s) | [1931]": 0.4,
+"SELECT entry AS id, name AS name FROM item_template WHERE entry IN (%s) | [3637]": 0.3,
+"SELECT entry AS id, name AS name FROM item_template WHERE entry IN (%s,%s,%s) | [2041, 2042, 6087]": 0.4,
+"SELECT entry AS id, name AS name FROM item_template WHERE entry IN (%s,%s,%s) | [6084, 6085, 6215]": 0.3,
+"SELECT entry, name, Quality, class, subclass, InventoryType, ItemLevel, RequiredLevel, AllowableClass, AllowableRace, bonding, RequiredSkill, RequiredSkillRank, startquest FROM item_template WHERE entry = %s | [2589]": 0.4,
+"SELECT entry, name, Quality, class, subclass, InventoryType, ItemLevel, RequiredLevel, AllowableClass, AllowableRace, bonding, RequiredSkill, RequiredSkillRank, startquest FROM item_template WHERE entry = %s | [5191]": 0.4,
+"SELECT gt.name FROM gameobject_loot_template l JOIN gameobject_template gt ON gt.type = 3 AND gt.Data1 = l.Entry WHERE l.Item = %s AND l.Reference = 0 LIMIT 4 | [2589]": 0.5,
+"SELECT gt.name FROM gameobject_loot_template l JOIN gameobject_template gt ON gt.type = 3 AND gt.Data1 = l.Entry WHERE l.Item = %s AND l.Reference = 0 LIMIT 4 | [5191]": 4.8,
+"SELECT l.Item, l.Reference, l.QuestRequired, it.name, it.Quality FROM creature_loot_template l LEFT JOIN item_template it ON it.entry = l.Item WHERE l.Entry = %s LIMIT 60 | [639]": 0.4,
+"SELECT l.Item, l.Reference, l.QuestRequired, it.name, it.Quality FROM creature_loot_template l LEFT JOIN item_template it ON it.entry = l.Item WHERE l.Entry = %s LIMIT 60 | [646]": 0.3,
+"SELECT lootid FROM creature_template WHERE entry = %s | [639]": 0.3,
+"SELECT lootid FROM creature_template WHERE entry = %s | [646]": 0.2,
+"SELECT map, zoneId, position_x AS x, position_y AS y FROM creature WHERE id = %s LIMIT 3 | [234]": 0.4,
+"SELECT map, zoneId, position_x AS x, position_y AS y FROM gameobject WHERE id = %s LIMIT 3 | [68]": 12.7,
+"SELECT q.ID, q.LogTitle, q.QuestLevel, q.MinLevel, q.AllowableRaces, q.Flags, q.ObjectiveText1, q.ObjectiveText2, q.ObjectiveText3, q.ObjectiveText4, q.RequiredNpcOrGo1, q.RequiredNpcOrGo2, q.RequiredNpcOrGo3, q.RequiredNpcOrGo4, q.RequiredNpcOrGoCount1, q.RequiredNpcOrGoCount2, q.RequiredNpcOrGoCount3, q.RequiredNpcOrGoCount4, q.RequiredItemId1, q.RequiredItemId2, q.RequiredItemId3, q.RequiredItemId4, q.RequiredItemCount1, q.RequiredItemCount2, q.RequiredItemCount3, q.RequiredItemCount4, q.RewardItem1, q.RewardItem2, q.RewardItem3, q.RewardItem4, q.RewardAmount1, q.RewardAmount2, q.RewardAmount3, q.RewardAmount4, q.RewardChoiceItemID1, q.RewardChoiceItemID2, q.RewardChoiceItemID3, q.RewardChoiceItemID4, q.RewardChoiceItemID5, q.RewardChoiceItemID6, a.PrevQuestID, a.NextQuestID, a.ExclusiveGroup, a.AllowableClasses, a.MaxLevel, a.BreadcrumbForQuestId FROM quest_template q LEFT JOIN quest_template_addon a ON a.ID = q.ID WHERE q.ID = %s | [166]": 0.7,
+"SELECT q.ID, q.LogTitle, q.QuestLevel, q.MinLevel, q.AllowableRaces, q.Flags, q.ObjectiveText1, q.ObjectiveText2, q.ObjectiveText3, q.ObjectiveText4, q.RequiredNpcOrGo1, q.RequiredNpcOrGo2, q.RequiredNpcOrGo3, q.RequiredNpcOrGo4, q.RequiredNpcOrGoCount1, q.RequiredNpcOrGoCount2, q.RequiredNpcOrGoCount3, q.RequiredNpcOrGoCount4, q.RequiredItemId1, q.RequiredItemId2, q.RequiredItemId3, q.RequiredItemId4, q.RequiredItemCount1, q.RequiredItemCount2, q.RequiredItemCount3, q.RequiredItemCount4, q.RewardItem1, q.RewardItem2, q.RewardItem3, q.RewardItem4, q.RewardAmount1, q.RewardAmount2, q.RewardAmount3, q.RewardAmount4, q.RewardChoiceItemID1, q.RewardChoiceItemID2, q.RewardChoiceItemID3, q.RewardChoiceItemID4, q.RewardChoiceItemID5, q.RewardChoiceItemID6, a.PrevQuestID, a.NextQuestID, a.ExclusiveGroup, a.AllowableClasses, a.MaxLevel, a.BreadcrumbForQuestId FROM quest_template q LEFT JOIN quest_template_addon a ON a.ID = q.ID WHERE q.ID = %s | [176]": 1.0
+},
+"revision": "3275:2026-11-19 10:18:11",
+"rows": {
+"(SELECT 'npc' AS type, ct.entry, ct.name FROM creature_queststarter s JOIN creature_template ct ON ct.entry = s.id WHERE s.quest = %s LIMIT 5) UNION ALL (SELECT 'object' AS type, gt.entry, gt.name FROM gameobject_queststarter s JOIN gameobject_template gt ON gt.entry = s.id WHERE s.quest = %s LIMIT 5) | [166, 166]": [
+{
+"entry": 234,
+"name": "Gryan Stoutmantle",
+"type": "npc"
+}
+],
+"(SELECT 'npc' AS type, ct.entry, ct.name FROM creature_queststarter s JOIN creature_template ct ON ct.entry = s.id WHERE s.quest = %s LIMIT 5) UNION ALL (SELECT 'object' AS type, gt.entry, gt.name FROM gameobject_queststarter s JOIN gameobject_template gt ON gt.entry = s.id WHERE s.quest = %s LIMIT 5) | [176, 176]": [
+{
+"entry": 68,
+"name": "Wanted Poster",
+"type": "object"
+}
+],
+"SELECT 'item' AS type, entry, name FROM item_template WHERE startquest = %s LIMIT 3 | [166]": [],
+"SELECT 'item' AS type, entry, name FROM item_template WHERE startquest = %s LIMIT 3 | [176]": [],
+"SELECT COUNT(*) AS n FROM conditions WHERE SourceTypeOrReferenceId IN (1,4,10) AND SourceEntry = %s | [2589]": [
+{
+"n": 0
+}
+],
+"SELECT COUNT(*) AS n FROM conditions WHERE SourceTypeOrReferenceId IN (1,4,10) AND SourceEntry = %s | [5191]": [
+{
+"n": 0
+}
+],
+"SELECT COUNT(*) AS n FROM conditions WHERE SourceTypeOrReferenceId IN (19,20) AND SourceEntry = %s | [166]": [
+{
+"n": 0
+}
+],
+"SELECT COUNT(*) AS n FROM conditions WHERE SourceTypeOrReferenceId IN (19,20) AND SourceEntry = %s | [176]": [
+{
+"n": 0
+}
+],
+"SELECT COUNT(*) AS n FROM quest_template WHERE LogTitle = %s AND ID <> %s | [\"The Defias Brotherhood\", 166]": [
+{
+"n": 6
+}
+],
+"SELECT COUNT(*) AS n FROM quest_template WHERE LogTitle = %s AND ID <> %s | [\"Wanted:  \\\"Hogger\\\"\", 176]": [
+{
+"n": 0
+}
+],
+"SELECT DISTINCT ct.entry, ct.name FROM creature c JOIN creature_template ct ON ct.entry = c.id WHERE c.map = %s AND (ct.rank = 3 OR ct.entry IN (SELECT creditEntry FROM instance_encounters WHERE creditType = 0)) LIMIT 16 | [36]": [
+{
+"entry": 644,
+"name": "Rhahk'Zor"
+},
+{
+"entry": 1763,
+"name": "Gilnid"
+},
+{
+"entry": 647,
+"name": "Captain Greenskin"
+},
+{
+"entry": 639,
+"name": "Edwin VanCleef"
+},
+{
+"entry": 646,
+"name": "Mr. Smite"
+},
+{
+"entry": 645,
+"name": "Cookie"
+}
+],
+"SELECT DISTINCT ct.entry, ct.name, ct.difficulty_entry_1, ct.difficulty_entry_2, ct.difficulty_entry_3 FROM creature c JOIN creature_template ct ON ct.entry = c.id WHERE c.map = %s AND (ct.rank = 3 OR ct.entry IN (SELECT creditEntry FROM instance_encounters WHERE creditType = 0)) LIMIT 24 | [36]": [
+{
+"difficulty_entry_1": 0,
+"difficulty_entry_2": 0,
+"difficulty_entry_3": 0,
+"entry": 644,
+"name": "Rhahk'Zor"
+},
+{
+"difficulty_entry_1": 0,
+"difficulty_entry_2": 0,
+"difficulty_entry_3": 0,
+"entry": 1763,
+"name": "Gilnid"
+},
+{
+"difficulty_entry_1": 0,
+"difficulty_entry_2": 0,
+"difficulty_entry_3": 0,
+"entry": 647,
+"name": "Captain Greenskin"
+},
+{
+"difficulty_entry_1": 0,
+"difficulty_entry_2": 0,
+"difficulty_entry_3": 0,
+"entry": 639,
+"name": "Edwin VanCleef"
+},
+{
+"difficulty_entry_1": 0,
+"difficulty_entry_2": 0,
+"difficulty_entry_3": 0,
+"entry": 646,
+"name": "Mr. Smite"
+},
+{
+"difficulty_entry_1": 0,
+"difficulty_entry_2": 0,
+"difficulty_entry_3": 0,
+"entry": 645,
+"name": "Cookie"
+}
+],
+"SELECT Entry FROM reference_loot_template WHERE Item = %s AND Reference = 0 LIMIT 40 | [2589]": [
+{
+"Entry": 44007
+}
+],
+"SELECT Entry FROM reference_loot_template WHERE Item = %s AND Reference = 0 LIMIT 40 | [5191]": [],
+"SELECT Entry FROM reference_loot_template WHERE Reference IN (%s) LIMIT 40 | [44007]": [],
+"SELECT ID AS id, LogTitle AS name FROM quest_template WHERE ID IN (%s) | [155]": [
+{
+"id": 155,
+"name": "The Defias Brotherhood"
+}
+],
+"SELECT Name_Lang_enUS AS name, MinLevel, MaxLevel, Target_Level FROM lfgdungeons_dbc WHERE MapID = %s LIMIT 3 | [33]": [],
+"SELECT Name_Lang_enUS AS name, MinLevel, MaxLevel, Target_Level FROM lfgdungeons_dbc WHERE MapID = %s LIMIT 3 | [36]": [],
+"SELECT creditEntry FROM instance_encounters WHERE creditType = 0 AND lastEncounterDungeon > 0 AND creditEntry IN (%s,%s,%s,%s,%s,%s) LIMIT 2 | [644, 1763, 647, 639, 646, 645]": [
+{
+"creditEntry": 639
+}
+],
+"SELECT ct.entry, ct.name, ct.rank, l.Chance, l.Reference, l.GroupId, l.QuestRequired, l.LootMode FROM creature_loot_template l JOIN creature_template ct ON ct.lootid = l.Entry WHERE ((l.Item = %s AND l.Reference = 0) OR l.Reference IN (%s)) LIMIT 12 | [2589, 44007]": [
+{
+"Chance": 15.0,
+"GroupId": 3,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 3,
+"name": "Flesh Eater",
+"rank": 0
+},
+{
+"Chance": 33.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 40,
+"name": "Kobold Miner",
+"rank": 0
+},
+{
+"Chance": 33.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 60,
+"name": "Ruklar the Trapper",
+"rank": 0
+},
+{
+"Chance": 30.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 61,
+"name": "Thuros Lightfingers",
+"rank": 4
+},
+{
+"Chance": 25.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 79,
+"name": "Narg the Taskmaster",
+"rank": 4
+},
+{
+"Chance": 35.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 94,
+"name": "Defias Cutpurse",
+"rank": 0
+},
+{
+"Chance": 40.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 95,
+"name": "Defias Smuggler",
+"rank": 0
+},
+{
+"Chance": 33.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 97,
+"name": "Riverpaw Runt",
+"rank": 0
+},
+{
+"Chance": 22.0,
+"GroupId": 2,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 98,
+"name": "Riverpaw Taskmaster",
+"rank": 0
+},
+{
+"Chance": 30.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 99,
+"name": "Morgaine the Sly",
+"rank": 4
+},
+{
+"Chance": 25.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 100,
+"name": "Gruff Swiftbite",
+"rank": 4
+},
+{
+"Chance": 34.0,
+"GroupId": 0,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 116,
+"name": "Defias Bandit",
+"rank": 0
+}
+],
+"SELECT ct.entry, ct.name, ct.rank, l.Chance, l.Reference, l.GroupId, l.QuestRequired, l.LootMode FROM creature_loot_template l JOIN creature_template ct ON ct.lootid = l.Entry WHERE (l.Item = %s AND l.Reference = 0) LIMIT 12 | [5191]": [
+{
+"Chance": 20.0,
+"GroupId": 1,
+"LootMode": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"entry": 639,
+"name": "Edwin VanCleef",
+"rank": 2
+}
+],
+"SELECT ct.name FROM instance_encounters ie JOIN creature_template ct ON ct.entry = ie.creditEntry WHERE ie.creditType = 0 AND ie.lastEncounterDungeon > 0 AND ie.creditEntry IN (%s,%s,%s,%s,%s,%s) LIMIT 2 | [644, 1763, 647, 639, 646, 645]": [
+{
+"name": "Edwin VanCleef"
+}
+],
+"SELECT ct.name FROM npc_vendor v JOIN creature_template ct ON ct.entry = v.entry WHERE v.item = %s LIMIT 4 | [2589]": [
+{
+"name": "Andra"
+}
+],
+"SELECT ct.name FROM npc_vendor v JOIN creature_template ct ON ct.entry = v.entry WHERE v.item = %s LIMIT 4 | [5191]": [],
+"SELECT ct.name, ct.subname, c.position_x AS x, c.position_y AS y FROM creature c JOIN creature_template ct ON ct.entry = c.id WHERE c.map = %s AND c.position_x BETWEEN %s AND %s AND c.position_y BETWEEN %s AND %s AND (ct.npcflag & %s) <> 0 LIMIT 30 | [0, -9860.0, -9060.0, -340.0, 460.0, 65536]": [
+{
+"name": "Innkeeper Farley",
+"subname": "Innkeeper",
+"x": -9462.66,
+"y": 16.1915
+}
+],
+"SELECT difficulty, min_level, max_level FROM dungeon_access_template WHERE map_id = %s ORDER BY difficulty LIMIT 4 | [33]": [
+{
+"difficulty": 0,
+"max_level": 0,
+"min_level": 14
+}
+],
+"SELECT difficulty, min_level, max_level FROM dungeon_access_template WHERE map_id = %s ORDER BY difficulty LIMIT 4 | [36]": [
+{
+"difficulty": 0,
+"max_level": 0,
+"min_level": 10
+}
+],
+"SELECT entry AS id, name AS name FROM item_template WHERE entry IN (%s) | [1931]": [
+{
+"id": 1931,
+"name": "Huge Gnoll Claw"
+}
+],
+"SELECT entry AS id, name AS name FROM item_template WHERE entry IN (%s) | [3637]": [
+{
+"id": 3637,
+"name": "Head of VanCleef"
+}
+],
+"SELECT entry AS id, name AS name FROM item_template WHERE entry IN (%s,%s,%s) | [2041, 2042, 6087]": [
+{
+"id": 2041,
+"name": "Tunic of Westfall"
+},
+{
+"id": 2042,
+"name": "Staff of Westfall"
+},
+{
+"id": 6087,
+"name": "Chausses of Westfall"
+}
+],
+"SELECT entry AS id, name AS name FROM item_template WHERE entry IN (%s,%s,%s) | [6084, 6085, 6215]": [
+{
+"id": 6084,
+"name": "Stormwind Guard Leggings"
+},
+{
+"id": 6085,
+"name": "Footman Tunic"
+},
+{
+"id": 6215,
+"name": "Balanced Fighting Stick"
+}
+],
+"SELECT entry, name, Quality, class, subclass, InventoryType, ItemLevel, RequiredLevel, AllowableClass, AllowableRace, bonding, RequiredSkill, RequiredSkillRank, startquest FROM item_template WHERE entry = %s | [2589]": [
+{
+"AllowableClass": 32767,
+"AllowableRace": -1,
+"InventoryType": 0,
+"ItemLevel": 5,
+"Quality": 1,
+"RequiredLevel": 0,
+"RequiredSkill": 0,
+"RequiredSkillRank": 0,
+"bonding": 0,
+"class": 7,
+"entry": 2589,
+"name": "Linen Cloth",
+"startquest": 0,
+"subclass": 5
+}
+],
+"SELECT entry, name, Quality, class, subclass, InventoryType, ItemLevel, RequiredLevel, AllowableClass, AllowableRace, bonding, RequiredSkill, RequiredSkillRank, startquest FROM item_template WHERE entry = %s | [5191]": [
+{
+"AllowableClass": -1,
+"AllowableRace": -1,
+"InventoryType": 13,
+"ItemLevel": 24,
+"Quality": 3,
+"RequiredLevel": 19,
+"RequiredSkill": 0,
+"RequiredSkillRank": 0,
+"bonding": 1,
+"class": 2,
+"entry": 5191,
+"name": "Cruel Barb",
+"startquest": 0,
+"subclass": 7
+}
+],
+"SELECT gt.name FROM gameobject_loot_template l JOIN gameobject_template gt ON gt.type = 3 AND gt.Data1 = l.Entry WHERE l.Item = %s AND l.Reference = 0 LIMIT 4 | [2589]": [
+{
+"name": "Hidden Strongbox"
+},
+{
+"name": "Tattered Chest"
+},
+{
+"name": "Tattered Chest"
+},
+{
+"name": "Tattered Chest"
+}
+],
+"SELECT gt.name FROM gameobject_loot_template l JOIN gameobject_template gt ON gt.type = 3 AND gt.Data1 = l.Entry WHERE l.Item = %s AND l.Reference = 0 LIMIT 4 | [5191]": [],
+"SELECT l.Item, l.Reference, l.QuestRequired, it.name, it.Quality FROM creature_loot_template l LEFT JOIN item_template it ON it.entry = l.Item WHERE l.Entry = %s LIMIT 60 | [639]": [
+{
+"Item": 414,
+"Quality": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Dalaran Sharp"
+},
+{
+"Item": 1179,
+"Quality": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Ice Cold Milk"
+},
+{
+"Item": 2589,
+"Quality": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Linen Cloth"
+},
+{
+"Item": 2592,
+"Quality": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Wool Cloth"
+},
+{
+"Item": 2874,
+"Quality": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "An Unsent Letter"
+},
+{
+"Item": 3637,
+"Quality": 1,
+"QuestRequired": 1,
+"Reference": 0,
+"name": "Head of VanCleef"
+},
+{
+"Item": 5191,
+"Quality": 3,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Cruel Barb"
+},
+{
+"Item": 5193,
+"Quality": 3,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Cape of the Brotherhood"
+},
+{
+"Item": 5202,
+"Quality": 3,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Corsair's Overshirt"
+},
+{
+"Item": 10399,
+"Quality": 3,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Blackened Defias Armor"
+}
+],
+"SELECT l.Item, l.Reference, l.QuestRequired, it.name, it.Quality FROM creature_loot_template l LEFT JOIN item_template it ON it.entry = l.Item WHERE l.Entry = %s LIMIT 60 | [646]": [
+{
+"Item": 1179,
+"Quality": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Ice Cold Milk"
+},
+{
+"Item": 2589,
+"Quality": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Linen Cloth"
+},
+{
+"Item": 2592,
+"Quality": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Wool Cloth"
+},
+{
+"Item": 4541,
+"Quality": 1,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Freshly Baked Bread"
+},
+{
+"Item": 5192,
+"Quality": 2,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Thief's Blade"
+},
+{
+"Item": 5196,
+"Quality": 2,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Smite's Reaver"
+},
+{
+"Item": 7230,
+"Quality": 3,
+"QuestRequired": 0,
+"Reference": 0,
+"name": "Smite's Mighty Hammer"
+}
+],
+"SELECT lootid FROM creature_template WHERE entry = %s | [639]": [
+{
+"lootid": 639
+}
+],
+"SELECT lootid FROM creature_template WHERE entry = %s | [646]": [
+{
+"lootid": 646
+}
+],
+"SELECT map, zoneId, position_x AS x, position_y AS y FROM creature WHERE id = %s LIMIT 3 | [234]": [
+{
+"map": 0,
+"x": -10508.8,
+"y": 1045.23,
+"zoneId": 0
+}
+],
+"SELECT map, zoneId, position_x AS x, position_y AS y FROM gameobject WHERE id = %s LIMIT 3 | [68]": [
+{
+"map": 0,
+"x": -9668.23,
+"y": 683.391,
+"zoneId": 12
+}
+],
+"SELECT q.ID, q.LogTitle, q.QuestLevel, q.MinLevel, q.AllowableRaces, q.Flags, q.ObjectiveText1, q.ObjectiveText2, q.ObjectiveText3, q.ObjectiveText4, q.RequiredNpcOrGo1, q.RequiredNpcOrGo2, q.RequiredNpcOrGo3, q.RequiredNpcOrGo4, q.RequiredNpcOrGoCount1, q.RequiredNpcOrGoCount2, q.RequiredNpcOrGoCount3, q.RequiredNpcOrGoCount4, q.RequiredItemId1, q.RequiredItemId2, q.RequiredItemId3, q.RequiredItemId4, q.RequiredItemCount1, q.RequiredItemCount2, q.RequiredItemCount3, q.RequiredItemCount4, q.RewardItem1, q.RewardItem2, q.RewardItem3, q.RewardItem4, q.RewardAmount1, q.RewardAmount2, q.RewardAmount3, q.RewardAmount4, q.RewardChoiceItemID1, q.RewardChoiceItemID2, q.RewardChoiceItemID3, q.RewardChoiceItemID4, q.RewardChoiceItemID5, q.RewardChoiceItemID6, a.PrevQuestID, a.NextQuestID, a.ExclusiveGroup, a.AllowableClasses, a.MaxLevel, a.BreadcrumbForQuestId FROM quest_template q LEFT JOIN quest_template_addon a ON a.ID = q.ID WHERE q.ID = %s | [166]": [
+{
+"AllowableClasses": 0,
+"AllowableRaces": 3149,
+"BreadcrumbForQuestId": 0,
+"ExclusiveGroup": 0,
+"Flags": 8,
+"ID": 166,
+"LogTitle": "The Defias Brotherhood",
+"MaxLevel": 0,
+"MinLevel": 14,
+"NextQuestID": 0,
+"ObjectiveText1": "",
+"ObjectiveText2": "",
+"ObjectiveText3": "",
+"ObjectiveText4": "",
+"PrevQuestID": 155,
+"QuestLevel": 22,
+"RequiredItemCount1": 1,
+"RequiredItemCount2": 0,
+"RequiredItemCount3": 0,
+"RequiredItemCount4": 0,
+"RequiredItemId1": 3637,
+"RequiredItemId2": 0,
+"RequiredItemId3": 0,
+"RequiredItemId4": 0,
+"RequiredNpcOrGo1": 0,
+"RequiredNpcOrGo2": 0,
+"RequiredNpcOrGo3": 0,
+"RequiredNpcOrGo4": 0,
+"RequiredNpcOrGoCount1": 0,
+"RequiredNpcOrGoCount2": 0,
+"RequiredNpcOrGoCount3": 0,
+"RequiredNpcOrGoCount4": 0,
+"RewardAmount1": 0,
+"RewardAmount2": 0,
+"RewardAmount3": 0,
+"RewardAmount4": 0,
+"RewardChoiceItemID1": 6087,
+"RewardChoiceItemID2": 2041,
+"RewardChoiceItemID3": 2042,
+"RewardChoiceItemID4": 0,
+"RewardChoiceItemID5": 0,
+"RewardChoiceItemID6": 0,
+"RewardItem1": 0,
+"RewardItem2": 0,
+"RewardItem3": 0,
+"RewardItem4": 0
+}
+],
+"SELECT q.ID, q.LogTitle, q.QuestLevel, q.MinLevel, q.AllowableRaces, q.Flags, q.ObjectiveText1, q.ObjectiveText2, q.ObjectiveText3, q.ObjectiveText4, q.RequiredNpcOrGo1, q.RequiredNpcOrGo2, q.RequiredNpcOrGo3, q.RequiredNpcOrGo4, q.RequiredNpcOrGoCount1, q.RequiredNpcOrGoCount2, q.RequiredNpcOrGoCount3, q.RequiredNpcOrGoCount4, q.RequiredItemId1, q.RequiredItemId2, q.RequiredItemId3, q.RequiredItemId4, q.RequiredItemCount1, q.RequiredItemCount2, q.RequiredItemCount3, q.RequiredItemCount4, q.RewardItem1, q.RewardItem2, q.RewardItem3, q.RewardItem4, q.RewardAmount1, q.RewardAmount2, q.RewardAmount3, q.RewardAmount4, q.RewardChoiceItemID1, q.RewardChoiceItemID2, q.RewardChoiceItemID3, q.RewardChoiceItemID4, q.RewardChoiceItemID5, q.RewardChoiceItemID6, a.PrevQuestID, a.NextQuestID, a.ExclusiveGroup, a.AllowableClasses, a.MaxLevel, a.BreadcrumbForQuestId FROM quest_template q LEFT JOIN quest_template_addon a ON a.ID = q.ID WHERE q.ID = %s | [176]": [
+{
+"AllowableClasses": 0,
+"AllowableRaces": 3149,
+"BreadcrumbForQuestId": 0,
+"ExclusiveGroup": 0,
+"Flags": 8,
+"ID": 176,
+"LogTitle": "Wanted:  \"Hogger\"",
+"MaxLevel": 0,
+"MinLevel": 5,
+"NextQuestID": 0,
+"ObjectiveText1": "",
+"ObjectiveText2": "",
+"ObjectiveText3": "",
+"ObjectiveText4": "",
+"PrevQuestID": 0,
+"QuestLevel": 11,
+"RequiredItemCount1": 1,
+"RequiredItemCount2": 0,
+"RequiredItemCount3": 0,
+"RequiredItemCount4": 0,
+"RequiredItemId1": 1931,
+"RequiredItemId2": 0,
+"RequiredItemId3": 0,
+"RequiredItemId4": 0,
+"RequiredNpcOrGo1": 0,
+"RequiredNpcOrGo2": 0,
+"RequiredNpcOrGo3": 0,
+"RequiredNpcOrGo4": 0,
+"RequiredNpcOrGoCount1": 0,
+"RequiredNpcOrGoCount2": 0,
+"RequiredNpcOrGoCount3": 0,
+"RequiredNpcOrGoCount4": 0,
+"RewardAmount1": 0,
+"RewardAmount2": 0,
+"RewardAmount3": 0,
+"RewardAmount4": 0,
+"RewardChoiceItemID1": 6085,
+"RewardChoiceItemID2": 6084,
+"RewardChoiceItemID3": 6215,
+"RewardChoiceItemID4": 0,
+"RewardChoiceItemID5": 0,
+"RewardChoiceItemID6": 0,
+"RewardItem1": 0,
+"RewardItem2": 0,
+"RewardItem3": 0,
+"RewardItem4": 0
+}
+]
+}
+}

@@ -1,7 +1,7 @@
 """Normal-player relationships and selective episodic recall, without model calls.
 
 The source allowlist and read-only relationship-recall contract adapt coop-custom
-8b3daf0, by coopscollectionbiz-debug <coopscollectionbiz@gmail.com>. Existing
+8b3daf0, by coopscollectionbiz-debug. Existing
 MySQL memory persistence and guild session summarization remain in place.
 """
 
@@ -58,6 +58,15 @@ def tokens(text):
     return {w for w in re.findall(r'\w+', text.casefold()) if len(w) > 3 and w not in STOP_WORDS}
 
 
+# Only a question about it ("what do i prefer?", "remember what we planned?"):
+# "I prefer tanking" must not surface an unrelated "I prefer fishing".
+_ASKING = re.compile(r'\?|\b(?:remember|recall|what do i|what did i|what did we|do you know what)\b', re.I)
+_ASKED_KIND = {
+    'preference': re.compile(r'\b(?:prefer|preference|rather|favou?rite|like better|like best)\b', re.I),
+    'plan': re.compile(r'\b(?:plan|planned|promise|promised|next time|we said)\b', re.I),
+}
+
+
 def neutral():
     return dict.fromkeys(AXES, 0.0) | {'last_interaction': 0, 'experiences': {}}
 
@@ -78,6 +87,48 @@ def reaction(profile, kind):
         result['affinity'] = -0.1 - 0.3 * sensitivity
         result['rivalry'] = profile['competitiveness'] / 400 if kind == 'disagreement' else 0
     return result
+
+
+# A newer preference retires an older one about the same subject (staging pass 2,
+# P-MEM-2 without a schema change: the subject is read from the stored quote).
+# Only a correction ("prefer", "actually", "now", "instead", "anymore") or the
+# same item with the opposite polarity supersedes; "i like fishing" then
+# "i like mining" keeps both.
+_PREF_SUBJECTS = {
+    'role': {'tank', 'tanking', 'heal', 'healing', 'healer', 'dps', 'damage'},
+    'weapon': {'bow', 'bows', 'gun', 'guns', 'crossbow', 'crossbows', 'sword', 'swords', 'axe', 'axes', 'mace',
+               'maces', 'staff', 'staves', 'dagger', 'daggers', 'polearm', 'polearms', 'wand', 'wands', 'shield'},
+    'content': {'pvp', 'pve', 'battlegrounds', 'bgs', 'arena', 'arenas', 'dungeons', 'raids', 'raiding',
+                'questing', 'leveling'},
+    'profession': {'mining', 'herbalism', 'skinning', 'tailoring', 'fishing', 'cooking', 'alchemy',
+                   'blacksmithing', 'enchanting', 'engineering', 'leatherworking', 'jewelcrafting', 'inscription'},
+}
+_CORRECTION = re.compile(r"\b(?:prefer|rather|favou?rite|instead|anymore|any more|actually|now|these days|"
+                         r"switched|changed my mind)\b", re.I)
+_DISLIKE = re.compile(r"\b(?:dislike|hate|don'?t like|do not like|not into|can'?t stand)\b", re.I)
+
+
+def _said(text):
+    return (text or '').split(' said: ', 1)[-1].lower()
+
+
+def preference_subject(text):
+    """The single subject category a preference quote is about, or ''."""
+    words = set(re.findall(r"[a-z']+", _said(text)))
+    found = [name for name, vocab in _PREF_SUBJECTS.items() if vocab & words]
+    return found[0] if len(found) == 1 else ''
+
+
+def supersedes(new_text, old_text):
+    subject = preference_subject(new_text)
+    if not subject or subject != preference_subject(old_text):
+        return False
+    new, old = _said(new_text), _said(old_text)
+    if _CORRECTION.search(new):
+        return True
+    vocab = _PREF_SUBJECTS[subject]
+    same_item = vocab & set(re.findall(r"[a-z']+", new)) & set(re.findall(r"[a-z']+", old))
+    return bool(same_item) and bool(_DISLIKE.search(new)) != bool(_DISLIKE.search(old))
 
 
 @dataclass(frozen=True)
@@ -108,6 +159,7 @@ class RelationshipStore:
         self.recall_chance = max(0, min(100, int(recall_chance))) / 100
         self.cache, self.lock = OrderedDict(), threading.RLock()
         self.ready, self.unavailable_until = False, 0
+        self.superseded = 0
 
     @contextmanager
     def connection(self):
@@ -206,13 +258,21 @@ class RelationshipStore:
                 if obs.text and obs.kind in IMPORTANCE:
                     days = 14 if obs.kind == 'plan' else self.retention_days
                     audience = sorted(set(obs.audience) | set(key))
-                    db.execute(
+                    stored = db.execute(
                         'INSERT OR IGNORE INTO relationship_memories '
                         '(observer, other, kind, digest, text, channel, audience, topic, importance, created, expires) '
                         'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
                         (*key, obs.kind, digest, clean(obs.text), obs.channel, json.dumps(audience),
                          clean(obs.topic, 80), IMPORTANCE[obs.kind], now, now + days * 86400),
                     )
+                    if obs.kind == 'preference' and stored.rowcount:
+                        new_text = clean(obs.text)
+                        old = db.execute("SELECT id, text FROM relationship_memories WHERE observer=? AND other=? "
+                                         "AND kind='preference' AND id<>?", (*key, stored.lastrowid)).fetchall()
+                        retired = [r['id'] for r in old if supersedes(new_text, r['text'])]
+                        if retired:
+                            db.executemany('DELETE FROM relationship_memories WHERE id=?', [(i,) for i in retired])
+                            self.superseded += len(retired)
                 self._trim(db, obs.observer, obs.other, now)
                 accepted += 1
             return accepted
@@ -250,12 +310,33 @@ class RelationshipStore:
                     channel in PUBLIC or not audience or not set(audience) <= set(json.loads(row['audience']))):
                 continue
             overlap = len(tokens(query) & tokens(row['text'] + ' ' + row['topic']))
+            if (not overlap and row['kind'] in _ASKED_KIND and _ASKED_KIND[row['kind']].search(query or '')
+                    and _ASKING.search(query or '')):
+                # "do you remember what i prefer?" shares no content word with
+                # "i prefer bows" (prefer/remember are stop words): a question
+                # about a preference or a plan may recall that kind of note.
+                overlap = 1
             if not overlap:
                 continue
             score = overlap * 5 + row['importance'] + max(0, 1 - (now - row['created']) / (30 * 86400))
             candidates.append((score, dict(row)))
         candidates.sort(key=lambda v: (v[0], v[1]['created']), reverse=True)
         return [row for _, row in candidates[:max(0, min(3, limit))]]
+
+    def forget(self, observer, other):
+        """Remove everything ``observer`` keeps about ``other``: notes, evidence and relationship state.
+
+        Bridge-side half of the player forget command (P-MEM-3). Other pairs,
+        including ``other``'s notes about ``observer``, are untouched.
+        Returns the number of notes removed.
+        """
+        key = (int(observer), int(other))
+        with self.lock, self.connection() as db:
+            removed = db.execute('DELETE FROM relationship_memories WHERE observer=? AND other=?', key).rowcount
+            for table in ('relationship_evidence', 'relationships'):
+                db.execute(f'DELETE FROM {table} WHERE observer=? AND other=?', key)
+            self.cache.pop(key, None)
+        return removed
 
     def offered(self, ids):
         if ids:

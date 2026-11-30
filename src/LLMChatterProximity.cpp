@@ -6,7 +6,9 @@
 
 #include "LLMChatterBossDialogue.h"
 #include "LLMChatterConfig.h"
+#include "LLMChatterDeliveryPolicy.h"
 #include "LLMChatterGroup.h"
+#include "LLMChatterSayTurnPolicy.h"
 #include "LLMChatterShared.h"
 
 #include "CellImpl.h"
@@ -22,13 +24,16 @@
 #include "ScriptedCreature.h"
 #include "Util.h"
 #include "Map.h"
+#include "ObjectMgr.h"
 #include "World.h"
 #include "WorldSession.h"
 #include "WorldSessionMgr.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cctype>
 #include <ctime>
+#include <iterator>
 #include <list>
 #include <map>
 #include <mutex>
@@ -140,6 +145,75 @@ static std::map<std::string, std::pair<time_t, uint32>>
 static std::map<uint32, ProximityScene> _activeScenes;
 static std::map<uint32, std::vector<uint32>> _playerScenes;
 static std::mt19937 _rng(std::random_device{}());
+
+// Open /say question turns, per asker (guid counter -> hold end). While a
+// turn is open, ambient proximity chatter anchored on that asker is held at
+// scan time and at delivery (LLMChatterSayTurnPolicy.h). In memory only.
+static std::map<uint32, time_t> _sayQuestionHolds;
+static std::mutex _sayQuestionHoldMutex;
+
+// /say turn diagnostics: counts only (no text, no names), reported and reset
+// with the delivery stats line.
+enum class SayTurnCount : uint8
+{
+    QuestionDirected,
+    QuestionUnaddressed,
+    QuestionSceneReply,
+    SuppressedUnavailableBot,
+    SuppressedIneligibleTarget,
+    ExtrasSkipped,
+    ConversationSkipped,
+    AmbientHeldScan,
+    AmbientHeldDelivery,
+    Count
+};
+static constexpr char const* SayTurnCountNames[] = {
+    "question_directed", "question_unaddressed", "question_scene_reply",
+    "suppressed_unavailable_bot", "suppressed_ineligible_target",
+    "extras_skipped", "conversation_skipped", "ambient_held_scan",
+    "ambient_held_delivery"};
+static_assert(std::size(SayTurnCountNames) == size_t(SayTurnCount::Count));
+static std::atomic<uint32> _sayTurnCounts[size_t(SayTurnCount::Count)] = {};
+
+void CountSayTurn(SayTurnCount reason)
+{
+    if (reason < SayTurnCount::Count)
+        _sayTurnCounts[size_t(reason)].fetch_add(
+            1, std::memory_order_relaxed);
+}
+
+bool IsSayLineQuestion(std::string const& message)
+{
+    return LLMChatterSayTurnPolicy::IsSayQuestion(message);
+}
+
+void OpenSayQuestionTurn(Player* player)
+{
+    if (!player)
+        return;
+    time_t const now = time(nullptr);
+    std::lock_guard<std::mutex> lock(_sayQuestionHoldMutex);
+    for (auto it = _sayQuestionHolds.begin();
+         it != _sayQuestionHolds.end();)
+    {
+        if (it->second <= now)
+            it = _sayQuestionHolds.erase(it);
+        else
+            ++it;
+    }
+    // The reply's lifetime plus its reaction delay.
+    _sayQuestionHolds[player->GetGUID().GetCounter()] =
+        now + static_cast<time_t>(
+            sLLMChatterConfig->_proxDirectedExpirySeconds + 5);
+}
+
+bool IsSayQuestionTurnOpen(uint32 playerGuid)
+{
+    std::lock_guard<std::mutex> lock(_sayQuestionHoldMutex);
+    auto it = _sayQuestionHolds.find(playerGuid);
+    return it != _sayQuestionHolds.end()
+        && it->second > time(nullptr);
+}
 
 enum class DirectedSayResult
 {
@@ -1081,6 +1155,62 @@ NamedCandidateMatch FindNamedCandidate(
     return findBest(false);
 }
 
+// A question that clearly names a Playerbot that cannot answer in /say: a
+// bot in the player's party (party chat owns it), or an online bot named by
+// the line's first word that is not among the eligible nearby candidates.
+// "Clearly" means at the start of the line or as an explicit vocative.
+// In-memory lookups only.
+bool NamesUnavailablePlayerbot(
+    Player* player, std::string const& message)
+{
+    if (!player)
+        return false;
+    std::string lower = ToLowerAscii(message);
+    size_t lead = lower.find_first_not_of(" @");
+    if (lead == std::string::npos)
+        return false;
+    auto namedHere = [&lower, lead](std::string const& nameLower)
+    {
+        if (nameLower.size() < 3)
+            return false;
+        for (size_t position =
+                 FindNameWithBoundary(lower, nameLower);
+             position != std::string::npos;
+             position = FindNameWithBoundary(
+                 lower, nameLower, position + 1))
+        {
+            if (position == lead
+                || IsExplicitVocativeNameUse(
+                    lower, position, nameLower.size()))
+                return true;
+        }
+        return false;
+    };
+    if (Group* group = player->GetGroup())
+    {
+        for (GroupReference* itr = group->GetFirstMember();
+             itr; itr = itr->next())
+        {
+            Player* member = itr->GetSource();
+            if (member && member != player
+                && IsPlayerBot(member)
+                && namedHere(ToLowerAscii(member->GetName())))
+                return true;
+        }
+    }
+    char buffer[32];
+    std::string_view token =
+        LLMChatterSayTurnPolicy::LeadingNameToken(
+            message, buffer, sizeof(buffer));
+    if (token.empty())
+        return false;
+    std::string name(token);
+    if (!normalizePlayerName(name))
+        return false;
+    Player* named = ObjectAccessor::FindPlayerByName(name, true);
+    return named && named != player && IsPlayerBot(named);
+}
+
 void EvictExpiredScenes()
 {
     for (auto it = _activeScenes.begin();
@@ -1411,6 +1541,11 @@ void CollectNearbyNPCs(
     Player* player, float radius,
     std::vector<ProximityCandidate>& out)
 {
+    // NPCs are speakers only (directed and unaddressed /say, ambient
+    // scenes, emote reactions, extra reactors). With NPC speech off none
+    // is collected, so no NPC line is ever generated.
+    if (!sLLMChatterConfig->_npcSpeechEnable)
+        return;
     std::list<Creature*> creatures;
     NearbyCreatureCheck check(player, radius);
     Acore::CreatureListSearcher<
@@ -1766,6 +1901,18 @@ DirectedSayResult QueueDirectedPlayerSayProximityEvent(
         FindSelectedCandidate(player, nonParty);
     bool explicitNamedOverride =
         named.candidate && named.vocative;
+    bool const question = IsSayLineQuestion(safeMsg);
+    // A question that resolves to no eligible speaker leaves the turn to
+    // nobody: hold ambient chatter for it and count the suppression.
+    auto suppressQuestion = [player, question](SayTurnCount reason)
+    {
+        if (question)
+        {
+            CountSayTurn(reason);
+            OpenSayQuestionTurn(player);
+        }
+        return DirectedSayResult::Suppressed;
+    };
     if (selectedMatch.suppress
         && !explicitNamedOverride)
     {
@@ -1779,7 +1926,8 @@ DirectedSayResult QueueDirectedPlayerSayProximityEvent(
                 selectedMatch.reason
                     ? selectedMatch.reason : "selected_target");
         }
-        return DirectedSayResult::Suppressed;
+        return suppressQuestion(
+            SayTurnCount::SuppressedIneligibleTarget);
     }
     ProximityCandidate const* selected =
         selectedMatch.suppress
@@ -1804,7 +1952,21 @@ DirectedSayResult QueueDirectedPlayerSayProximityEvent(
         if (isEligibleDirectedTarget(selected))
             directed = selected;
         else
-            return DirectedSayResult::Suppressed;
+            return suppressQuestion(
+                SayTurnCount::SuppressedIneligibleTarget);
+    }
+
+    if (!directed && question
+        && NamesUnavailablePlayerbot(player, safeMsg))
+    {
+        LLMChatterSayTurnPolicy::SayTurnPlan const plan =
+            LLMChatterSayTurnPolicy::PlanSayTurn(
+                question,
+                LLMChatterSayTurnPolicy::SayTarget::UnavailableBot);
+        if (plan.route
+            == LLMChatterSayTurnPolicy::SayTurnRoute::Suppress)
+            return suppressQuestion(
+                SayTurnCount::SuppressedUnavailableBot);
     }
 
     if (!directed)
@@ -1821,11 +1983,38 @@ DirectedSayResult QueueDirectedPlayerSayProximityEvent(
         return DirectedSayResult::NotDirected;
     }
     if (!isEligibleDirectedTarget(directed))
-        return DirectedSayResult::Suppressed;
+        return suppressQuestion(
+            SayTurnCount::SuppressedIneligibleTarget);
 
     std::vector<ProximityCandidate> speakers = {
         *directed,
     };
+    LLMChatterSayTurnPolicy::SayTurnPlan const plan =
+        LLMChatterSayTurnPolicy::PlanSayTurn(
+            question,
+            directed->isNPC
+                ? LLMChatterSayTurnPolicy::SayTarget::EligibleNPC
+                : LLMChatterSayTurnPolicy::SayTarget::EligibleBot);
+    if (plan.route
+        == LLMChatterSayTurnPolicy::SayTurnRoute::SingleSpeaker)
+    {
+        // One responder per question: the addressed speaker alone.
+        CountSayTurn(SayTurnCount::QuestionDirected);
+        CountSayTurn(SayTurnCount::ExtrasSkipped);
+        OpenSayQuestionTurn(player);
+        QueuePlayerSayProximityEvent(
+            player,
+            "proximity_player_say",
+            speakers,
+            candidates,
+            1,
+            safeMsg,
+            directed->name,
+            "player_inclusive",
+            sLLMChatterConfig
+                ->_proxDirectedExpirySeconds);
+        return DirectedSayResult::Queued;
+    }
     if (directed->isNPC)
     {
         std::vector<ProximityCandidate> extras =
@@ -1884,7 +2073,8 @@ DirectedSayResult QueueDirectedPlayerSayProximityEvent(
 }
 
 void HandleProximityPlayerSayNewScene(
-    Player* player, std::string const& safeMsg)
+    Player* player, std::string const& safeMsg,
+    bool question)
 {
     if (!IsEligibleAmbientProximityAnchor(player))
         return;
@@ -1944,11 +2134,20 @@ void HandleProximityPlayerSayNewScene(
         SelectCompatibleSpeakers(
             candidates, &nonParty.front(), 3);
 
+    // A question gets one speaker: no multi-speaker conversation.
     bool wantsConversation =
-        speakers.size() >= 2
+        !question
+        && speakers.size() >= 2
         && urand(1, 100)
             <= sLLMChatterConfig
                    ->_proxChatterConversationChance;
+    if (question)
+    {
+        CountSayTurn(SayTurnCount::QuestionUnaddressed);
+        if (speakers.size() >= 2)
+            CountSayTurn(SayTurnCount::ConversationSkipped);
+        OpenSayQuestionTurn(player);
+    }
 
     if (wantsConversation)
     {
@@ -1989,6 +2188,12 @@ void MaybeQueueProximityScene(Player* player)
 {
     if (!IsEligibleAmbientProximityAnchor(player))
         return;
+    if (IsSayQuestionTurnOpen(
+            player->GetGUID().GetCounter()))
+    {
+        CountSayTurn(SayTurnCount::AmbientHeldScan);
+        return;
+    }
 
     uint32 effectiveChance =
         ComputeEffectiveChance(player);
@@ -2269,11 +2474,12 @@ void HandleProximityPlayerSay(
     if (directed != DirectedSayResult::NotDirected)
         return;
 
+    bool const question = IsSayLineQuestion(safeMsg);
     ProximityScene* scene = FindBestScene(player);
     if (!scene)
     {
         HandleProximityPlayerSayNewScene(
-            player, safeMsg);
+            player, safeMsg, question);
         return;
     }
 
@@ -2387,7 +2593,7 @@ void HandleProximityPlayerSay(
                 ? GetProximityNPCQualificationLabel(
                     GetProximityNPCQualification(
                         responderCreature)) : "")
-        + "}";
+        + "\"}";
 
     QueueChatterEvent(
         "proximity_reply",
@@ -2413,6 +2619,11 @@ void HandleProximityPlayerSay(
 
     scene->pendingReply = true;
     scene->lastActivity = time(nullptr);
+    if (question)
+    {
+        CountSayTurn(SayTurnCount::QuestionSceneReply);
+        OpenSayQuestionTurn(player);
+    }
 }
 
 void HandleProximityPlayerEmote(
@@ -2676,4 +2887,31 @@ void RecordDeliveredProximityLine(
     scene.pendingReply = false;
     if (wasPendingReply && scene.replyCount < 255)
         ++scene.replyCount;
+}
+
+bool IsProximitySayTurnHeld(uint32 playerGuid)
+{
+    return playerGuid && IsSayQuestionTurnOpen(playerGuid);
+}
+
+void CountProximitySayTurnDeliveryHold()
+{
+    CountSayTurn(SayTurnCount::AmbientHeldDelivery);
+}
+
+std::string ProximitySayTurnSummaryAndReset()
+{
+    std::string out;
+    for (size_t i = 0; i < size_t(SayTurnCount::Count); ++i)
+    {
+        uint32 const n = _sayTurnCounts[i].exchange(
+            0, std::memory_order_relaxed);
+        if (!n)
+            continue;
+        if (!out.empty())
+            out += ',';
+        out += std::string(SayTurnCountNames[i]) + "="
+            + std::to_string(n);
+    }
+    return out;
 }

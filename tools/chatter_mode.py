@@ -18,6 +18,15 @@ def is_roleplay(mode: str) -> bool:
 TONE_COLUMN_CHARS = 120
 
 
+# trait -> (word when high, word when low), in profile_instruction's order.
+_TRAIT_WORDS = {
+    'friendliness': ('warm', 'cool'), 'agreeableness': ('agreeable', 'blunt'),
+    'patience': ('patient', 'impatient'), 'talkativeness': ('talkative', 'reserved'),
+    'helpfulness': ('helpful', 'self-focused'), 'confidence': ('confident', 'hesitant'),
+    'competitiveness': ('competitive', 'laid-back'), 'sarcasm': ('sarcastic', 'earnest'),
+}
+
+
 def resolve_player_personality(
     name: str,
     traits=None,
@@ -31,9 +40,13 @@ def resolve_player_personality(
 
     from chatter_personality import profile_for
     profile = profile_for(name, guid)
-    traits = [profile['archetype'],
-              'sarcastic' if profile['sarcasm'] > 65 else 'understated',
-              'talkative' if profile['talkativeness'] > 65 else 'reserved']
+    # The two traits furthest from average, named. The fixed sarcasm/talkativeness
+    # pair read "understated, reserved" for 72% of bots (even sociable ones) and
+    # hid what made a bot distinct (overnight audit 2026-11-29).
+    ranked = sorted(_TRAIT_WORDS, key=lambda k: -abs(int(profile.get(k, 50)) - 50))
+    traits = [profile['archetype']] + [
+        _TRAIT_WORDS[k][0 if int(profile.get(k, 50)) >= 50 else 1]
+        for k in ranked[:2] if abs(int(profile.get(k, 50)) - 50) >= 12]
     # Production review: 12% of prompts read "sarcastic, sarcastic, reserved"
     # when the archetype itself was sarcastic/talkative.
     traits = list(dict.fromkeys(traits))

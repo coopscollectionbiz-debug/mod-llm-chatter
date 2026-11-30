@@ -919,6 +919,12 @@ LLMChatter.Events.MinorEventChance = 20
 ###############################################################################
 
 #
+#   LLMChatter.NPCSpeech.Enable
+#       NPC model-generated speech (see the main config). Off: bots only.
+#
+LLMChatter.NPCSpeech.Enable = 0
+
+#
 #   LLMChatter.ProximityChatter.Enable
 #       Master toggle for proximity chatter.
 #       Default: 1

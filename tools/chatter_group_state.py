@@ -116,11 +116,14 @@ MOOD_LABELS = [
 ]
 
 MOOD_DELTAS = {
-    'kill': 1.0,
+    # Ordinary trash kills and loot barely move mood: at +1.0 against a 0.5
+    # drift, a normal dungeon run read "ecstatic" for 22 of 29 events and that
+    # label was injected into every event prompt (overnight audit 2026-11-29).
+    'kill': 0.25,
     'boss_kill': 2.0,
     'death': -2.0,
     'wipe': -3.0,
-    'loot': 1.0,
+    'loot': 0.5,
     'epic_loot': 2.0,
     'resurrect': 1.0,
     'quest': 1.0,

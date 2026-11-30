@@ -302,12 +302,23 @@ def main():
         # turn up: the Python social layer stays quiet (conversation_moved_on).
         time.sleep(14)
         client.drain()
+        watch = mysql.connector.connect(database='acore_characters', **DB)
+        cur = watch.cursor(buffered=True)
+        cur.execute('SELECT COALESCE(MAX(id), 0) FROM llm_chatter_events')
+        mark_events = cur.fetchone()[0]
         client.say(wow.CHAT_PARTY, 'stagehello where is the arrow vendor?')
         time.sleep(1.0)
         client.say(wow.CHAT_PARTY, 'nvm found it')
         late, seen = client.wait_chat(from_bot('party'), 20)
+        # Only a reply to these player turns counts: an ambient Party line the bot
+        # starts on its own (bot_group_nearby_object, ...) in the same window is not one.
+        cur.execute("SELECT COUNT(*) FROM llm_chatter_messages m JOIN llm_chatter_events e ON e.id = m.event_id "
+                    "WHERE e.id > %s AND e.event_type = 'bot_group_player_msg' AND m.delivered = 1 "
+                    "AND m.drop_reason IS NULL", (mark_events,))
+        replied = cur.fetchone()[0]
+        watch.close()
         results['human_supersedes_before_generation'] = {
-            'pass': late is None, 'unexpected': late and late['text'],
+            'pass': replied == 0, 'replies_delivered_to_turn': replied, 'unexpected': late and late['text'],
             'heard': [f"{l['type']}:{l['text'][:60]}" for l in seen if l['sender'] == BOT[0]]}
         # (b) The follow-up arrives after the reply is queued but before it is due:
         # only the worldserver's delivery check can drop it (superseded_by_human).
@@ -330,7 +341,9 @@ def main():
         watch.close()
         client.say(wow.CHAT_PARTY, 'found it, nvm')
         late, seen = client.wait_chat(from_bot('party'), 20)
-        results['human_supersedes'] = {'pass': late is None and queued_at is not None, 'queued_after_s': queued_at,
+        # The queued reply's own row decides (db_drop_reason below); an unrelated
+        # ambient Party line in the window is reported, not failed.
+        results['human_supersedes'] = {'pass': queued_at is not None, 'queued_after_s': queued_at,
                                        'unexpected': late and late['text'],
                                        'heard': [f"{l['type']}:{l['text'][:60]}" for l in seen
                                                  if l['sender'] == BOT[0]]}
@@ -367,7 +380,9 @@ def main():
         else:
             stack.stop('bridge')
     if 'human_supersedes' in results:
-        dropped = [m for m in messages if isinstance(m, dict) and m.get('drop_reason') == 'superseded_by_human']
+        # Party drops a reply the asker withdrew ("found it, nvm") as answered_by_human.
+        dropped = [m for m in messages if isinstance(m, dict)
+                   and m.get('drop_reason') in ('superseded_by_human', 'answered_by_human')]
         results['human_supersedes']['db_drop_reason'] = len(dropped)
         results['human_supersedes']['pass'] = results['human_supersedes']['pass'] and len(dropped) >= 1
     reply_timing = []

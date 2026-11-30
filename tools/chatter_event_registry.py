@@ -1022,6 +1022,7 @@ EVENT_REGISTRY: Dict[str, EventSpec] = {
             'player_name': (str, True),
             'player_message': (str, True),
             'team': (str, False),
+            'human_answered_recently': (bool, False),
             'candidates': (list, True),
         },
     ),

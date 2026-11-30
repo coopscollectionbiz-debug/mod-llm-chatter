@@ -117,7 +117,12 @@ def test_bot_that_actually_sees_the_rare_answers():
 
 def test_superseded_turn_is_dropped():
     lines = history((11, 'Nell', False, 'where is the inn?'), (11, 'Nell', False, 'nvm found it'))
+    # The asker withdrew the question ("nvm found it"): resolved, so silent.
     assert social.decide_party('where is the inn?', [FLINT, ASH], history=lines, player_guid=11).reason == \
+        'answered_by_human'
+    # A non-question turn keeps the content-blind rule.
+    lines = history((11, 'Nell', False, 'nice pull'), (12, 'Odo', False, 'brb'))
+    assert social.decide_party('nice pull', [FLINT, ASH], history=lines, player_guid=11).reason == \
         'conversation_moved_on'
 
 

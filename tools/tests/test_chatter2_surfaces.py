@@ -81,7 +81,7 @@ def test_rollback_and_switch_make_engine_inert():
 
 
 def test_handled_and_system_surfaces_unchanged():
-    """System calls are untouched; handled reactive prompts gain only the chat-style rule."""
+    """System calls are untouched; handled reactive prompts gain the offline-life and chat-style rules."""
     import chatter_unslop
     for label in ('memory_generation', 'bot_tone'):
         prompt = PromptParts('user', 'system')
@@ -89,10 +89,11 @@ def test_handled_and_system_surfaces_unchanged():
     for label in ('reactive_reply', 'bot_player_whisper', 'general_player_msg'):
         result = surfaces.apply(PromptParts('user', 'system'), label, ON)
         assert result.user_prompt == 'user'
-        assert result.system_prompt == 'system\n' + chatter_unslop.STYLE_RULE
+        assert result.system_prompt == ('system\n' + surfaces.OFFLINE_LIFE_RULE + '\n'
+                                         + chatter_unslop.STYLE_RULE)
     surfaces.configure({**ON, 'LLMChatter.Unslop.Enable': '0'})
-    prompt = PromptParts('user', 'system')
-    assert surfaces.apply(prompt, 'reactive_reply', ON) is prompt
+    result = surfaces.apply(PromptParts('user', 'system'), 'reactive_reply', ON)
+    assert result.system_prompt == 'system\n' + surfaces.OFFLINE_LIFE_RULE
 
 
 def test_rules_appended_preserving_prompt_parts():
@@ -340,8 +341,15 @@ def test_general_social_layer():
     q = 'anyone know where the wool drops?'
     history = [{'is_bot': False, 'speaker_guid': 5, 'message': q}]
     assert decide_general(q, history, 5).respond
-    moved = history + [{'is_bot': False, 'speaker_guid': 6, 'message': 'lfg deadmines'}]
-    assert decide_general(q, moved, 5).reason == 'conversation_moved_on'
+    # An unrelated aside leaves the question open; an answer resolves it.
+    aside = history + [{'is_bot': False, 'speaker_guid': 6, 'message': 'lfg deadmines'}]
+    assert decide_general(q, aside, 5).respond
+    answer = history + [{'is_bot': False, 'speaker_guid': 6, 'message': 'wool drops off humanoids mostly'}]
+    assert decide_general(q, answer, 5).reason == 'answered_by_human'
+    # A statement turn keeps the content-blind rule.
+    s = 'nice weather in elwynn'
+    moved = [{'is_bot': False, 'speaker_guid': 5, 'message': s}, {'is_bot': False, 'speaker_guid': 6, 'message': 'lfg'}]
+    assert decide_general(s, moved, 5).reason == 'conversation_moved_on'
     answered = [{'is_bot': False, 'speaker_guid': 5, 'message': q},
                 {'is_bot': True, 'speaker_guid': 70, 'message': 'humanoids in westfall'},
                 {'is_bot': False, 'speaker_guid': 5, 'message': q}]

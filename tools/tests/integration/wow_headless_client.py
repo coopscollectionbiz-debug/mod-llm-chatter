@@ -34,6 +34,7 @@ CMSG_CHAR_ENUM = 0x037
 SMSG_CHAR_ENUM = 0x03B
 CMSG_PLAYER_LOGIN = 0x03D
 CMSG_GROUP_INVITE = 0x06E
+CMSG_GROUP_ACCEPT = 0x072
 CMSG_GROUP_RAID_CONVERT = 0x28E
 SMSG_GROUP_INVITE = 0x06F
 CMSG_MESSAGECHAT = 0x095
@@ -49,13 +50,17 @@ SMSG_TIME_SYNC_REQ = 0x390
 CMSG_TIME_SYNC_RESP = 0x391
 SMSG_PARTY_COMMAND_RESULT = 0x07F
 SMSG_GROUP_LIST = 0x07D
+MSG_MOVE_TELEPORT_ACK = 0x0C7   # near teleport (GM .go): the server waits for this ack
 
 CHAT_SAY, CHAT_PARTY, CHAT_WHISPER, CHAT_WHISPER_INFORM, CHAT_CHANNEL = 0x01, 0x02, 0x07, 0x09, 0x11
 CHAT_SYSTEM = 0x00
 LANG_UNIVERSAL = 0
 LANG_COMMON = 7  # players must speak a racial language; Universal is rejected
-CHAT_NAMES = {0x00: 'system', 0x01: 'say', 0x02: 'party', 0x03: 'raid', 0x07: 'whisper', 0x09: 'whisper_inform',
-              0x11: 'channel', 0x2C: 'party_leader', 0x27: 'raid_leader'}
+CHAT_NAMES = {0x00: 'system', 0x01: 'say', 0x02: 'party', 0x03: 'raid', 0x04: 'guild', 0x07: 'whisper',
+              0x09: 'whisper_inform',
+              0x11: 'channel', 0x2C: 'party_leader', 0x27: 'raid_leader', 0x0C: 'monster_say',
+              0x0E: 'monster_yell'}
+MONSTER_CHAT = (0x0C, 0x0E)
 
 
 def _int(data):
@@ -309,6 +314,14 @@ class WorldClient:
         if opcode == SMSG_TIME_SYNC_REQ:
             counter = struct.unpack_from('<I', data)[0]
             self.send(CMSG_TIME_SYNC_RESP, struct.pack('<II', counter, int(time.monotonic() * 1000) & 0xFFFFFFFF))
+        elif opcode == MSG_MOVE_TELEPORT_ACK:
+            # Packed GUID, then the teleport counter: echo both with a client time so the
+            # server completes the near teleport (otherwise the position never updates).
+            size = 1 + bin(data[0]).count('1')
+            counter = struct.unpack_from('<I', data, size)[0]
+            self.send(MSG_MOVE_TELEPORT_ACK, data[:size] + struct.pack('<II', counter,
+                                                                         int(time.monotonic() * 1000) & 0xFFFFFFFF))
+            self.teleports = getattr(self, 'teleports', 0) + 1
         elif opcode == SMSG_MESSAGECHAT:
             try:
                 self.chat.put(self._parse_chat(data))
@@ -323,6 +336,23 @@ class WorldClient:
         _lang, sender = struct.unpack_from('<iQ', data, 1)
         pos = 1 + 4 + 8 + 4
         channel = ''
+        if kind in MONSTER_CHAT:
+            # Creature speech (ChatHandler::BuildChatPacket): sender name before the
+            # receiver, and the receiver's name when the receiver is not a player.
+            length = struct.unpack_from('<I', data, pos)[0]
+            pos += 4
+            sender_name = data[pos:pos + length].rstrip(b'\x00').decode('utf-8', 'replace')
+            pos += length
+            receiver = struct.unpack_from('<Q', data, pos)[0]
+            pos += 8
+            if receiver and (receiver >> 48) & 0xFFFF != 0:
+                length = struct.unpack_from('<I', data, pos)[0]
+                pos += 4 + length
+            length = struct.unpack_from('<I', data, pos)[0]
+            pos += 4
+            text = data[pos:pos + length].rstrip(b'\x00').decode('utf-8', 'replace')
+            return {'type': CHAT_NAMES.get(kind, hex(kind)), 'sender': sender, 'sender_name': sender_name,
+                    'receiver': receiver, 'channel': '', 'text': text, 'at': time.time()}
         if kind == CHAT_CHANNEL:
             end = data.index(b'\x00', pos)
             channel = data[pos:end].decode('utf-8', 'replace')
@@ -347,6 +377,9 @@ class WorldClient:
 
     def invite(self, name):
         self.send(CMSG_GROUP_INVITE, name.encode() + b'\x00' + struct.pack('<I', 0))
+
+    def accept_invite(self):
+        self.send(CMSG_GROUP_ACCEPT, struct.pack('<I', 0))
 
     def raid_convert(self):
         self.send(CMSG_GROUP_RAID_CONVERT)

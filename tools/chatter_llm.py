@@ -564,7 +564,8 @@ def _note_usage(info, metadata):
     if metadata is not None:
         # String values: the request logger writes only non-empty strings.
         for key, name in (('prompt_tokens', 'tokens_in'), ('completion_tokens', 'tokens_out'),
-                          ('reasoning_tokens', 'tokens_reasoning'), ('finish_reason', 'finish_reason')):
+                          ('reasoning_tokens', 'tokens_reasoning'), ('finish_reason', 'finish_reason'),
+                          ('provider_attempts', 'provider_attempts')):
             if key in info:
                 metadata[name] = str(info[key])
 
@@ -673,6 +674,12 @@ def call_llm(
                 ),
             )
             usage_info = _usage_of(response)
+            try:
+                from llm_compat import last_attempt_count
+                if last_attempt_count():
+                    usage_info['provider_attempts'] = last_attempt_count()
+            except Exception:
+                pass
             result = _extract_chat_content(
                 response, label
             )

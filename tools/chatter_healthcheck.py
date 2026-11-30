@@ -674,6 +674,27 @@ def _check_model_lifecycle(config):
                    f"{provider} {model} is not on the known retirement list{detail}.")
 
 
+def _check_eval_log(config):
+    """Evaluation log: enabled logging must be able to write, or the canary has no metrics."""
+    if str(config.get('LLMChatter.EvalLog.Enable', '0')).strip() != '1':
+        return _result('eval_log', 'Evaluation log', 'skip', 'disabled by configuration (EvalLog.Enable = 0)')
+    from pathlib import Path
+    from chatter_evallog import config_dir
+    directory = config_dir(config)
+    probe = Path(directory) / '.healthcheck-probe'
+    try:
+        Path(directory).mkdir(parents=True, exist_ok=True)
+        probe.write_text('probe', encoding='utf-8')
+        probe.unlink()
+    except Exception as exc:
+        return _result('eval_log', 'Evaluation log', 'fail',
+                       f'EvalLog.Enable = 1 but {directory!r} is not writable ({type(exc).__name__}: {exc}). '
+                       'The bridge would run without evaluation records and rollout metrics would be '
+                       'unavailable.',
+                       'Fix LLMChatter.EvalLog.Dir (one pair of outer quotes is fine) or set EvalLog.Enable = 0.')
+    return _result('eval_log', 'Evaluation log', 'pass', f'writable: {directory}')
+
+
 def run_all_checks(config, *, do_llm_probe=True):
     """Run all checks in order, return list of result dicts."""
     config_path = config.get('__healthcheck_config_path__', '')
@@ -682,6 +703,7 @@ def run_all_checks(config, *, do_llm_probe=True):
     results.append(_check_module_enabled(config))
     results.append(_check_provider_config(config))
     results.append(_check_model_lifecycle(config))
+    results.append(_check_eval_log(config))
 
     db_result = _check_database(config)
     results.append(db_result)

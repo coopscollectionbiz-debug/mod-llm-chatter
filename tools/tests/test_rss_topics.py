@@ -82,7 +82,7 @@ def test_atom_parsing_with_iso_timestamp_and_relative_link():
     raw = b'''<feed xmlns="http://www.w3.org/2005/Atom"><title>Science Feed</title><entry>
       <title>New telescope research</title><published>2026-10-29T18:00:00Z</published>
       <summary>Planet observations</summary><link rel="alternate" href="/article"/></entry></feed>'''
-    result = rss.parse_feed('science', 'https://feeds.example.org/atom', raw)
+    result = rss.parse_feed('geek', 'https://feeds.example.org/atom', raw)
     assert result[0].link == 'https://feeds.example.org/article'
     assert result[0].published == NOW
 
@@ -136,13 +136,13 @@ def test_cache_limit_balances_feed_categories(tmp_path):
     store = rss.RSSStore(tmp_path / 'rss.sqlite3', limit=2)
     articles = [article(key=str(i), title=f'Video game {i}', link=f'https://news.example.org/{i}',
                         published=NOW - i) for i in range(20)]
-    tech_feed = 'https://feeds.example.org/technology.xml'
-    articles += [article(key='tech', topic='technology', title='New computer processor', published=NOW - 100,
-                         link='https://news.example.org/tech', feed_url=tech_feed)]
-    store.save(articles, {}, NOW, {FEED: 'gaming', tech_feed: 'technology'})
+    geek_feed = 'https://feeds.example.org/geek.xml'
+    articles += [article(key='geek', topic='geek', title='New Marvel trailer', published=NOW - 100,
+                         link='https://news.example.org/geek', feed_url=geek_feed)]
+    store.save(articles, {}, NOW, {FEED: 'gaming', geek_feed: 'geek'})
     kept = store.snapshot(NOW)[0]
     assert len(kept) == 2
-    assert {a.topic for a in kept} == {'gaming', 'technology'}
+    assert {a.topic for a in kept} == {'gaming', 'geek'}
 
 
 def test_failures_preserve_unexpired_cache_and_back_off(tmp_path):
@@ -378,7 +378,10 @@ def test_personality_interests_remain_stable_and_nonmatching_bots_ignore_news(tm
     assert instance.select([{'name': 'Chatty', 'guid': 2}], 'ambient_statement', rng=lambda: 0) is None
     assert instance.select([BOT], 'ambient_statement', rng=lambda: 0)
     assert generate_profile(1) == before
-    validate_overrides({'news_interests': ['sports', 'science', 'general']})
+    validate_overrides({'news_interests': ['gaming', 'geek']})
+    for retired in ('sports', 'science', 'general', 'technology', 'entertainment'):
+        with pytest.raises(ValueError):
+            validate_overrides({'news_interests': [retired]})
 
 
 def test_probability_gate_avoids_profile_and_sqlite_work(tmp_path):

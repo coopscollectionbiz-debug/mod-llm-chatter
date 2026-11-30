@@ -62,20 +62,33 @@ class ZoneDataCache:
     def __init__(self, ttl_seconds: int = 600):
         self.ttl = ttl_seconds
         self._lock = threading.Lock()
-        self.quest_cache: Dict[int, Tuple[List[dict], float]] = {}
+        # Keyed by (zone, bot level): the query's level band depends on the
+        # bot, so a zone-only key served the first bot's band to everyone.
+        self.quest_cache: Dict[Tuple[int, int], Tuple[List[dict], float]] = {}
         self.mob_cache: Dict[Tuple[int, int], Tuple[List[str], float]] = {}
 
-    def get_quests(self, zone_id: int) -> Optional[List[dict]]:
+    def get_quests(
+        self, zone_id: int, bot_level: int = 0
+    ) -> Optional[List[dict]]:
         with self._lock:
-            if zone_id in self.quest_cache:
-                data, timestamp = self.quest_cache[zone_id]
+            key = (zone_id, bot_level)
+            if key in self.quest_cache:
+                data, timestamp = self.quest_cache[key]
                 if time.time() - timestamp < self.ttl:
                     return data
             return None
 
-    def set_quests(self, zone_id: int, quests: List[dict]):
+    def set_quests(
+        self, zone_id: int, quests: List[dict], bot_level: int = 0
+    ):
         with self._lock:
-            self.quest_cache[zone_id] = (quests, time.time())
+            now = time.time()
+            if len(self.quest_cache) >= 2048:
+                self.quest_cache = {
+                    k: v for k, v in self.quest_cache.items()
+                    if now - v[1] < self.ttl
+                }
+            self.quest_cache[(zone_id, bot_level)] = (quests, now)
 
     def get_mobs(
         self, zone_id: int, bot_level: int
@@ -186,7 +199,7 @@ def query_zone_quests(
     config: dict, zone_id: int, bot_level: int
 ) -> List[dict]:
     """Query quests available in a zone with rewards."""
-    cached = zone_cache.get_quests(zone_id)
+    cached = zone_cache.get_quests(zone_id, bot_level)
     if cached is not None:
         return cached
 
@@ -225,7 +238,7 @@ def query_zone_quests(
         quests = cursor.fetchall()
         db.close()
 
-        zone_cache.set_quests(zone_id, quests)
+        zone_cache.set_quests(zone_id, quests, bot_level)
         return quests
 
     except Exception:
@@ -620,6 +633,37 @@ def has_claim_column(db):
     return _claim_column_present
 
 
+_bot_levels = {}
+
+
+def _bot_facts(db, bot_guid):
+    """(level, professions) of a bot, cached 5 min; (0, None) when unknown, which
+    skips those checks."""
+    import time as _time
+    from chatter_profile import PROFESSIONS
+    hit = _bot_levels.get(int(bot_guid))
+    if hit and _time.monotonic() - hit[0] < 300:
+        return hit[1]
+    facts = (0, None)
+    try:
+        cursor = db.cursor(dictionary=True)
+        try:
+            cursor.execute('SELECT level FROM characters WHERE guid = %s', (int(bot_guid),))
+            row = cursor.fetchone()
+            if row:
+                cursor.execute('SELECT skill FROM character_skills WHERE guid = %s AND skill IN (%s)'
+                               % ('%s', ','.join(str(s) for s in PROFESSIONS)), (int(bot_guid),))
+                facts = (int(row['level']), [PROFESSIONS[int(r['skill'])] for r in cursor.fetchall()])
+        finally:
+            cursor.close()
+    except Exception:
+        facts = (0, None)
+    if len(_bot_levels) > 4096:
+        _bot_levels.clear()
+    _bot_levels[int(bot_guid)] = (_time.monotonic(), facts)
+    return facts
+
+
 def insert_chat_message(
     db,
     bot_guid: int,
@@ -707,6 +751,15 @@ def insert_chat_message(
         # quiet (checked before any party slot is reserved).
         _evallog('not_admitted', message)
         return None
+    if bot_guid and channel not in ('msay', 'myell'):
+        # A bot has one character: no invented alts, no other level (R10:
+        # "not relevant to my level 30 alt yet").
+        from chatter_profile import self_claim_reason
+        claim = self_claim_reason(message, *_bot_facts(db, bot_guid))
+        if claim:
+            note_rejected_line(claim, sequence)
+            _evallog(f'self_claim.{claim}', message)
+            return None
 
     final_delay = delay_seconds
     if (
@@ -889,7 +942,9 @@ def get_recent_bot_messages(
     """Fetch recent messages from a specific bot.
 
     Returns list of message strings (newest first).
-    Covers all channels (party, general, say).
+    Public channels only (party, general, say): the list is pasted into Party
+    prompts, so the bot's private whisper replies and Guild lines stay out of it
+    (overnight immersion pass, memory audit). Rows without a channel are kept.
     """
     if not bot_guid:
         return []
@@ -899,6 +954,7 @@ def get_recent_bot_messages(
             SELECT message FROM llm_chatter_messages
             WHERE delivered = 1
               AND bot_guid = %s
+              AND (channel IS NULL OR channel NOT IN ('whisper', 'guild'))
               AND delivered_at > DATE_SUB(
                   NOW(), INTERVAL %s MINUTE
               )

@@ -14,6 +14,7 @@
 #include "LLMChatterShared.h"
 
 #include "DatabaseEnv.h"
+#include "GameEventMgr.h"
 #include "Group.h"
 #include "Guild.h"
 #include "GuildMgr.h"
@@ -147,6 +148,76 @@ static void QueueEvent(
         true);
 }
 
+// Mirror of the core's in-memory active game event list in
+// llm_chatter_active_events, so the bridge can say what is running now
+// (holiday start times are rescheduled from client data at startup, so
+// acore_world.game_event alone cannot). Asynchronous writes only.
+//
+// AzerothCore aborts the worldserver on MySQL errno 1146 (unknown table), so a
+// write to a table the migration never created would take the realm down
+// (rehearsed on staging, 2026-11-29). The mirror therefore stays off until a
+// one-time startup check finds the table; event hooks that fire while the core
+// loads its events (before OnStartup) are covered by the startup snapshot.
+static bool _activeEventMirror = false;
+
+static void InitActiveEventMirror()
+{
+    QueryResult result = CharacterDatabase.Query("SHOW TABLES LIKE 'llm_chatter_active_events'");
+    _activeEventMirror = result != nullptr;
+    if (!_activeEventMirror)
+        LOG_ERROR("module",
+            "[LLMChatter] llm_chatter_active_events is missing: apply "
+            "data/sql/characters/updates/20261129_active_world_events.sql. "
+            "World events stay unknown to the bridge until then.");
+}
+
+static void MirrorActiveGameEvent(uint16 eventId, bool active)
+{
+    if (!_activeEventMirror || !sLLMChatterConfig || !sLLMChatterConfig->IsEnabled())
+        return;
+    if (active)
+        CharacterDatabase.Execute(
+            "REPLACE INTO llm_chatter_active_events (event_id) VALUES ({})", eventId);
+    else
+        CharacterDatabase.Execute(
+            "DELETE FROM llm_chatter_active_events WHERE event_id = {}", eventId);
+}
+
+// event_id 0 is never a game event: its row is the mirror's liveness marker,
+// written at the startup snapshot and every ActiveEventHeartbeatSeconds. The
+// bridge trusts the mirror only while that row is fresh, so a stopped, disabled
+// or rolled-back worldserver leaves "unknown", never a stale "active" event.
+constexpr uint32 ActiveEventHeartbeatSeconds = 60;
+static time_t _lastActiveEventHeartbeat = 0;
+
+static void HeartbeatActiveGameEvents(time_t now)
+{
+    if (!_activeEventMirror
+        || now - _lastActiveEventHeartbeat < static_cast<time_t>(ActiveEventHeartbeatSeconds))
+        return;
+    _lastActiveEventHeartbeat = now;
+    CharacterDatabase.Execute(
+        "REPLACE INTO llm_chatter_active_events (event_id, started_at) VALUES (0, NOW())");
+}
+
+static void SnapshotActiveGameEvents()
+{
+    InitActiveEventMirror();
+    if (!_activeEventMirror)
+        return;
+    // One transaction, so the DELETE cannot land after the inserts on
+    // another async worker.
+    CharacterDatabaseTransaction trans = CharacterDatabase.BeginTransaction();
+    trans->Append("DELETE FROM llm_chatter_active_events");
+    for (uint16 eventId : sGameEventMgr->GetActiveEventList())
+        if (eventId)
+            trans->Append(
+                "REPLACE INTO llm_chatter_active_events (event_id) VALUES ({})", eventId);
+    trans->Append("REPLACE INTO llm_chatter_active_events (event_id, started_at) VALUES (0, NOW())");
+    CharacterDatabase.CommitTransaction(trans);
+    _lastActiveEventHeartbeat = time(nullptr);
+}
+
 class LLMChatterGameEventScript
     : public GameEventScript
 {
@@ -159,11 +230,13 @@ public:
 
     void OnStart(uint16 eventId) override
     {
+        MirrorActiveGameEvent(eventId, true);
         HandleAmbientGameEventStart(eventId);
     }
 
     void OnStop(uint16 eventId) override
     {
+        MirrorActiveGameEvent(eventId, false);
         HandleAmbientGameEventStop(eventId);
     }
 };
@@ -334,6 +407,7 @@ public:
             "DELETE FROM llm_guild_session_history");
         CharacterDatabase.Execute(
             "DELETE FROM llm_guild_chat_sessions");
+        SnapshotActiveGameEvents();
 
         LoadTransportCache();
 
@@ -369,6 +443,8 @@ public:
 
         if (!sLLMChatterConfig->IsEnabled())
             return;
+
+        HeartbeatActiveGameEvents(time(nullptr));
 
         uint32 now = getMSTime();
 

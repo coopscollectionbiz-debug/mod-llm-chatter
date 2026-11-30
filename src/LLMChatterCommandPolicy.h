@@ -55,6 +55,60 @@ inline bool IsConversationalWhoQuestion(std::string_view lowerMessage)
         return false;
     return IsConversationalWhoParam(lowerMessage.substr(4));
 }
+
+// Sender authority over the bots that hear a Party line, from Playerbots'
+// own PlayerbotSecurity::LevelFor (highest level across the group's bots):
+//   2  ALLOW_ALL (the bot's master, or a GM): every command executes
+//   1  INVITE (another player, non-random bot): only PlayerbotAI::IsAllowedCommand
+//   0  TALK or less (another player, random bots in the group): nothing executes
+enum CommandAuthority : int
+{
+    COMMAND_AUTHORITY_NONE = 0,
+    COMMAND_AUTHORITY_ALLOWED_LIST = 1,
+    COMMAND_AUTHORITY_ALL = 2
+};
+
+// PlayerbotAI::IsAllowedCommand: a prefix match against this list.
+inline bool IsNonMasterCommand(std::string_view lowerMessage)
+{
+    static constexpr std::array<std::string_view, 8> kAllowed = {
+        "who", "wts", "sendmail", "invite", "leave", "lfg", "pvp stats", "rpg status"};
+    for (std::string_view command : kAllowed)
+        if (lowerMessage.substr(0, command.size()) == command)
+            return true;
+    return false;
+}
+
+// A sentence, not a bare command: a question mark, or three or more words.
+inline bool LooksLikeProse(std::string_view lowerMessage)
+{
+    if (lowerMessage.find('?') != std::string_view::npos)
+        return true;
+    int words = 0;
+    bool inWord = false;
+    for (char c : lowerMessage)
+    {
+        bool const space = c == ' ' || c == '\t';
+        if (!space && !inWord)
+            ++words;
+        inWord = !space;
+    }
+    return words >= 3;
+}
+
+// Whether a line Chatter recognises as a Playerbots command should keep Chatter
+// out. With full authority, always. Otherwise only when Playerbots would still
+// run it (the allowed list) or when it is not prose ("follow" from a non-master
+// gets no Chatter reply either); prose like "help me with this quest" from
+// someone the bots ignore is conversation.
+inline bool CommandKeepsChatterOut(int authority, std::string_view lowerMessage)
+{
+    if (authority >= COMMAND_AUTHORITY_ALL)
+        return true;
+    if (authority == COMMAND_AUTHORITY_ALLOWED_LIST && IsNonMasterCommand(lowerMessage))
+        return true;
+    return !LooksLikeProse(lowerMessage);
+}
 } // namespace LLMChatterCommandPolicy
 
 #endif

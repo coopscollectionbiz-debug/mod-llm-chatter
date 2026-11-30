@@ -447,13 +447,44 @@ def is_conversational_who_question(message: str) -> bool:
     return bool(match and match.group(0) in _WHO_SENTENCE_WORDS)
 
 
-def _is_playerbot_command(message: str) -> bool:
-    """Check if a message is a playerbot command.
-    Returns True if the full message (stripped,
-    lowered) matches a known command, or if it
-    starts with a known command followed by a space
+PLAYERBOT_NON_MASTER_COMMANDS = ('who', 'wts', 'sendmail', 'invite', 'leave', 'lfg', 'pvp stats', 'rpg status')
+
+
+def looks_like_prose(message: str) -> bool:
+    """Same rule as LLMChatterCommandPolicy::LooksLikeProse: a '?' or three or more words."""
+    text = (message or '').strip().lower()
+    return '?' in text or len(text.split()) >= 3
+
+
+def _is_playerbot_command(message: str, authority=None) -> bool:
+    """Check if a message is a playerbot command that keeps Chatter out.
+
+    Returns True if the full message (stripped, lowered) matches a known
+    command, or if it starts with a known command followed by a space
     (e.g. 'cast Holy Light', 'summon Hokken').
+
+    ``authority`` is the sender's command authority over the group's bots
+    (C++ ingress, PlayerbotSecurity::LevelFor): 2 master or GM, 1 the
+    Playerbots allowed list only, 0 nothing executes. None (an older server
+    build) keeps the old rule. Mirrors LLMChatterCommandPolicy::CommandKeepsChatterOut.
     """
+    if not _is_playerbot_command_word(message):
+        return False
+    if authority is None:
+        return True
+    try:
+        authority = int(authority)
+    except (TypeError, ValueError):
+        return True
+    msg = (message or '').strip().lower()
+    if authority >= 2:
+        return True
+    if authority == 1 and msg.startswith(PLAYERBOT_NON_MASTER_COMMANDS):
+        return True
+    return not looks_like_prose(msg)
+
+
+def _is_playerbot_command_word(message: str) -> bool:
     msg = message.strip().lower()
     if not msg:
         return False
@@ -1095,6 +1126,16 @@ def process_group_join_batch_event(
     greeted_bots = []
     last_bot = None
     last_delay = 0
+    # One greeter per join burst (staging pass 2, P-VOICE-1): a raid filling
+    # up heard up to three near-identical "hi all, what's the plan" lines per
+    # batch. The first new bot greets; the rest join quietly (no model call).
+    # 0 restores the previous behaviour: one greeting per bot (still capped by
+    # GreetingsPerMinute) and an uncapped welcome.
+    try:
+        batch_greeters = int(config.get('LLMChatter.GroupChatter.JoinBatchGreeters', 1))
+    except (TypeError, ValueError):
+        batch_greeters = 1
+    visible_greetings = 0
 
     # Resolve player zone/map BEFORE the per-bot loop
     # so pz/pm are available for greeting prompts.
@@ -1297,7 +1338,8 @@ def process_group_join_batch_event(
                 continue
 
             from chatter_variety import greeting_slot
-            if not greeting_slot(group_id, config):
+            if ((batch_greeters > 0 and visible_greetings >= batch_greeters)
+                    or not greeting_slot(group_id, config)):
                 # Crowd limit: this bot joins quietly. It still counts
                 # for the batch welcome, but gets no greeting/farewell.
                 greeted_bots.append(bot)
@@ -1408,6 +1450,7 @@ def process_group_join_batch_event(
                 delivery_policy='contextual',
                 delivery_reason='bot_group_join_batch',
             )
+            visible_greetings += 1
 
             _store_chat(
                 db, group_id, bot_guid,
@@ -1517,6 +1560,13 @@ def process_group_join_batch_event(
             wb = _find_existing_welcomer(
                 db, group_id, new_guids
             )
+            # The welcome is a greeting too: it shares the group's
+            # GreetingsPerMinute budget, so back-to-back batches in one
+            # raid fill do not each add a welcome (JoinBatchGreeters 0
+            # restores the previous behaviour, welcome included).
+            from chatter_variety import greeting_slot as _welcome_slot
+            if wb and batch_greeters > 0 and not _welcome_slot(group_id, config):
+                wb = None
             if wb:
                 welcome_delay = last_delay + 3
                 _batch_welcome(
@@ -1728,12 +1778,14 @@ def _decide_party_turn(config, event, extra_data, player_message, raw_player_mes
             pass
     player_guid = int(event.get('subject_guid') or 0)
     decision = decide_party(player_message, bots, other_names, history, player_guid, intents, live,
-                            _relationship_familiarity(bots, player_guid), profiles)
+                            _relationship_familiarity(bots, player_guid), profiles,
+                            command_authority=extra_data.get('command_authority'))
     return decision, live, intents
 
 
 def _reply_party_turn_v2(db, client, config, event_id, bot, bot_guid, bot_name, player_name,
-                         player_message, history, members, live, intents, addressed, group_id, all_bots):
+                         player_message, history, members, live, intents, addressed, group_id, all_bots,
+                         map_id=None, zone_id=None):
     """Generate, validate and queue one admitted Party reply (Chatter 2.0)."""
     from chatter_reply import event_deadline, generate_reactive_reply
     try:
@@ -1741,11 +1793,18 @@ def _reply_party_turn_v2(db, client, config, event_id, bot, bot_guid, bot_name, 
         others = [name for name in members if name != bot_name]
         audience_note = (f'Only your party can read this: {player_name}'
                          + (f', {", ".join(others)}' if others else '') + '.')
+        from chatter_dialogue import role_request_note
+        live_roles = {int(row.get('g', 0) or 0): row.get('role') or ''
+                      for row in (live or {}).get('bots', ()) if isinstance(row, dict)}
+        roles = {b['bot_name']: live_roles.get(int(b['bot_guid'])) or b.get('role') or ''
+                 for b in all_bots}
+        role_note = role_request_note(player_message, player_name, bot_name, bot.get('class'), roles)
         result = generate_reactive_reply(
             client=client, config=config, speaker=speaker, channel='party', asker=player_name,
             message=player_message, transcript=history, audience_note=audience_note, live=live,
             intents=intents, deadline=event_deadline(db, event_id),
-            label='group_player_msg', allow_fallback=addressed or '?' in player_message)
+            label='group_player_msg', allow_fallback=addressed or '?' in player_message,
+            world_hint={'map_id': map_id, 'zone_id': zone_id}, extra_note=role_note)
         trace_fields = dict(event_id=event_id, surface='party', bot_guid=bot_guid,
                             knowledge=result.stats.get('knowledge'), evidence=result.stats.get('evidence'),
                             fresh=result.stats.get('fresh'), lookup_ms=result.stats.get('lookup_ms'),
@@ -1825,7 +1884,7 @@ def process_group_player_msg_event(
 
     # Filter the original text before link resolution so the fallback
     # sees the same Playerbot syntax that the C++ guard received.
-    if _is_playerbot_command(raw_player_message):
+    if _is_playerbot_command(raw_player_message, extra_data.get('command_authority')):
         _mark_event(db, event_id, 'skipped')
         return False
 
@@ -1953,7 +2012,7 @@ def process_group_player_msg_event(
             return _reply_party_turn_v2(
                 db, client, config, event_id, bot, bot_guid, bot_name, player_name,
                 player_message, history, members, live, intents, addressed, group_id,
-                all_bots)
+                all_bots, map_id=map_id, zone_id=zone_id)
         try:
             mode = get_chatter_mode(config)
             # Check for item links in player message

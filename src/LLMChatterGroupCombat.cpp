@@ -9,6 +9,7 @@
 
 #include "LLMChatterConfig.h"
 #include "LLMChatterBG.h"
+#include "LLMChatterCommandPolicy.h"
 #include "LLMChatterGroup.h"
 #include "LLMChatterGroupInternal.h"
 #include "LLMChatterLiveContext.h"
@@ -38,6 +39,31 @@
 
 namespace
 {
+
+// The sender's command authority over the group's bots, from Playerbots' own
+// security check (PlayerbotSecurity::LevelFor, the same call HandleCommand
+// makes). In memory only: no database access on the world thread.
+int PartyCommandAuthority(Player* sender, Group* group)
+{
+    if (!sender || !group)
+        return LLMChatterCommandPolicy::COMMAND_AUTHORITY_NONE;
+    int best = LLMChatterCommandPolicy::COMMAND_AUTHORITY_NONE;
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* member = ref->GetSource();
+        if (!member || member == sender || !IsPlayerBot(member))
+            continue;
+        PlayerbotAI* ai = GET_PLAYERBOT_AI(member);
+        if (!ai || !ai->GetSecurity())
+            continue;
+        PlayerbotSecurityLevel const level = ai->GetSecurity()->LevelFor(sender, nullptr, false);
+        if (level >= PLAYERBOT_SECURITY_ALLOW_ALL)
+            return LLMChatterCommandPolicy::COMMAND_AUTHORITY_ALL;
+        if (level >= PLAYERBOT_SECURITY_INVITE)
+            best = LLMChatterCommandPolicy::COMMAND_AUTHORITY_ALLOWED_LIST;
+    }
+    return best;
+}
 
 std::string TrimMultiBotCompat(std::string const& value)
 {
@@ -923,10 +949,17 @@ void HandleGroupPlayerBeforeSendChatMessageImpl(
             ->IsPlayerChatPrefixIgnored(safeMsg))
         return;
 
-    if (IsLikelyPlayerbotControlCommand(
-            safeMsg))
+    // Command collisions: only lines some bot in this group would actually run
+    // for this sender keep Chatter out. Prose from someone the bots ignore
+    // ("help me with this quest" from a non-master) is conversation.
+    int const commandAuthority = PartyCommandAuthority(player, group);
+    if (IsLikelyPlayerbotControlCommand(safeMsg))
     {
-        return;
+        std::string lowerMsg = safeMsg;
+        for (char& c : lowerMsg)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (LLMChatterCommandPolicy::CommandKeepsChatterOut(commandAuthority, lowerMsg))
+            return;
     }
 
     std::string const audience = PartyReactiveAudience(group, player->GetGUID());
@@ -980,9 +1013,11 @@ void HandleGroupPlayerBeforeSendChatMessageImpl(
     if (botGuids.empty())
         return;
 
+    std::string const turn = NewReactiveTurn();
+    RegisterPartyReactiveTurn(audience, turn, playerGuid, safeMsg);
     std::string extraData = "{"
         "\"reactive_audience\":\"" + JsonEscape(audience) + "\","
-        "\"reactive_turn\":\"" + NewReactiveTurn() + "\","
+        "\"reactive_turn\":\"" + turn + "\","
         "\"reactive_bots\":[" + botGuids + "],"
         "\"reactive_humans\":[" + humanNames + "],"
         "\"player_name\":\"" +
@@ -992,7 +1027,9 @@ void HandleGroupPlayerBeforeSendChatMessageImpl(
         "\"player_message\":\"" +
             JsonEscape(safeMsg) + "\","
         "\"group_id\":" +
-            std::to_string(groupId);
+            std::to_string(groupId) + ","
+        "\"command_authority\":" +
+            std::to_string(commandAuthority);
     // Party-visible live state of the eligible responders only, captured
     // now and revalidated at send for any claim a reply relies on.
     std::string const live = BuildReactiveLiveJson(player, reactiveBots, MessageMentionsRare(safeMsg));

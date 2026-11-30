@@ -421,6 +421,14 @@ def _adjust_rejected_parameters(
     return None
 
 
+_attempts = threading.local()
+
+
+def last_attempt_count():
+    """Provider HTTP attempts made by this thread's most recent create_chat_completion (0 if none)."""
+    return int(getattr(_attempts, 'count', 0) or 0)
+
+
 def create_chat_completion(
     operation,
     request_kwargs,
@@ -450,7 +458,9 @@ def create_chat_completion(
     changed_fields = set()
     last_error = None
 
+    _attempts.count = 0
     for _ in range(4):
+        _attempts.count += 1
         try:
             return operation(**kwargs)
         except Exception as error:

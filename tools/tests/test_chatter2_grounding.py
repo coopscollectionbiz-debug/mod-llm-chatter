@@ -33,7 +33,9 @@ def asked(text, event_type='bot_group_player_msg'):
 
 
 def loot_data(status='found'):
-    block, _ = render_block([Evidence('loot', 'server_data', status, {'item': 'Linen Cloth', 'sources': ['Defias']})],
+    # The fields chatter_knowledge.lookup_item_source writes.
+    block, _ = render_block([Evidence('loot', 'server_data', status,
+                                      {'name': 'Linen Cloth', 'creature_sources': [{'from': 'Defias Thug'}]})],
                             'party')
     return 'DATA:\n' + block
 
@@ -75,7 +77,10 @@ def test_guessed_sources_rejected_without_data(question, reply):
 
 def test_sources_allowed_with_verified_data_or_honest_uncertainty():
     with asked('where does linen cloth drop'):
-        assert surfaces.check_reply('drops from the defias in westfall', loot_data(), 'reactive_reply') == ''
+        assert surfaces.check_reply('drops from the defias', loot_data(), 'reactive_reply') == ''
+        # The record supports the source, not a place (loot records carry no zone): see chatter_factual.
+        assert surfaces.check_reply('drops from the defias in westfall', loot_data(), 'reactive_reply') \
+            == 'unsupported_specific'
         assert surfaces.check_reply('drops from the defias', loot_data('partial'), 'reactive_reply') == ''
         # not_found / unavailable records are not a source.
         assert surfaces.check_reply('drops from the defias', loot_data('not_found'), 'reactive_reply') \
@@ -156,6 +161,69 @@ def test_out_of_world_allows_game_words_and_player_lead():
     # The player brought it up first; replying in kind is fine.
     with asked('is wowhead right about this drop?'):
         assert surfaces.check_reply('wowhead is usually right', 'Reply.', 'reactive_reply') == ''
+
+
+@pytest.mark.parametrize('reply', [
+    'Pretty quiet, mostly been playing WoW',   # staging, gpt-6-luna, party "how was your day?"
+    'been gaming all day lol',
+    'my mom just called me for dinner, brb',
+    'at work right now lol',
+    'just got home from school',
+    "i'm 15 years old",
+    'long shift at the hospital today',
+    'i live in Texas',
+])
+def test_invented_biography_rejected(reply):
+    with asked('how was your day?'):
+        assert surfaces.check_reply(reply, 'Reply.', 'group_player_msg') == 'invented_biography'
+    # The player's own words never license the bot an off-keyboard life.
+    with asked('my mom just called me for dinner'):
+        assert surfaces.check_reply(reply, 'Reply.', 'reactive_reply') == 'invented_biography'
+
+
+@pytest.mark.parametrize('reply', [
+    'Pretty quiet, mostly been farming linen', 'mostly been playing my alt today', 'so tired tonight',
+    "gonna have to log off soon, dinner's almost ready", 'got some lofi on while i farm',
+    "been playing some Elden Ring on the side", 'played wow back in vanilla', 'forgot to visit my class trainer',
+    "my job's to hold aggro", "i'm 24, one more level for the mount", "patch notes say they're nerfing ret",
+])
+def test_present_moment_and_game_talk_allowed(reply):
+    with asked('how was your day?'):
+        assert surfaces.check_reply(reply, 'Reply.', 'group_player_msg') == '', reply
+
+
+# Follow-up pass framing: firsthand room details distract; topic talk survives.
+@pytest.mark.parametrize('reply', [
+    'Rain at my desk again. Stormwind weather has better timing than my raid group.',   # staging, capital60
+    "Sunny here. My window's showing off.", "Hard to focus when the room's boiling.",
+    'Clouds rolled in outside my window', 'grey skies where im sitting', 'my room is freezing lol',
+    'cat just walked across my desk', 'real weather is less dramatic than wows',
+])
+def test_firsthand_room_details_rejected(reply):
+    assert surfaces.check_reply(reply, 'Reply.', 'ambient_conv') == 'invented_biography', reply
+    with asked('how was your day?'):
+        assert surfaces.check_reply(reply, 'Reply.', 'group_player_msg') == 'invented_biography', reply
+
+
+@pytest.mark.parametrize('reply', [
+    'this song has been stuck in my head all night', 'anyone else farm with music on?',
+    'pizza night, back in 10', 'coffee number three lol', 'ate way too much pasta',
+    'been playing that indie platformer on the side', 'saw the anniversary news, looks fun',
+    "it's raining in Elwynn again", 'stormwind weather is moody tonight', 'sunny here in the barrens',
+    'the window for raid signups closes tonight', 'house of the auction is packed lol',
+    'my keybinds are a mess', 'so tired tonight', 'brb, door',
+])
+def test_topic_talk_and_in_game_weather_survive(reply):
+    assert surfaces.check_reply(reply, 'Reply.', 'ambient_conv') == '', reply
+    with asked('how was your day?'):
+        assert surfaces.check_reply(reply, 'Reply.', 'group_player_msg') == '', reply
+
+
+def test_offline_rule_names_the_room_and_welcomes_topics():
+    assert 'desk, room, window or weather where you sit' in surfaces.OFFLINE_LIFE_RULE
+    assert 'music, food, another game or the news is fine' in surfaces.OFFLINE_LIFE_RULE
+    from chatter_constants import GENERAL_CHAT_TOPICS
+    assert not any('where you are sitting' in t for t in GENERAL_CHAT_TOPICS)
 
 
 def test_source_rule_forbids_out_of_game_pointers():

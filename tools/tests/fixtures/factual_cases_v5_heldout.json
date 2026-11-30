@@ -1,0 +1,30 @@
+{
+  "version": "factual_cases_v5_heldout",
+  "frozen": "2026-11-28",
+  "note": "Held-back paraphrases for the overnight audit, written after gate 4 and scored once before any tuning. Synthetic chat; NPC and creature names are realm game data. Kinds and expect fields as in v2-v4.",
+  "evidence": {
+    "npc_first_aid_identity": {"kind": "npc_service", "status": "found", "note": "who trains it in this city; speaker position unknown, so no distance, direction or place", "facts": {"service": "trainer", "specialty": "first aid", "trainers": [{"name": "Shaina Fuller", "title": "First Aid Trainer"}], "distance": "unknown"}},
+    "npc_first_aid_measured": {"kind": "npc_service", "status": "found", "note": "configured spawns; faction, phase and path not verified", "facts": {"service": "trainer", "nearest": [{"name": "Shaina Fuller", "title": "First Aid Trainer", "yards_straight_line": 366}]}},
+    "npc_herbalism": {"kind": "npc_service", "status": "found", "note": "configured spawns; faction, phase and path not verified", "facts": {"service": "trainer", "nearest": [{"name": "Tannysa", "title": "Herbalism Trainer", "yards_straight_line": 210}]}},
+    "loot_linen": {"kind": "loot", "status": "found", "note": "configured sources only; scripted or encounter-chest drops may exist", "facts": {"item_id": 2589, "name": "Linen Cloth", "creature_sources": [{"from": "Defias Thug", "rank": "normal", "configured_chance_pct": 21.5}]}},
+    "npc_gryphon": {"kind": "npc_service", "status": "found", "note": "configured spawns; faction, phase and path not verified", "facts": {"service": "flightmaster", "nearest": [{"name": "Dungar Longdrink", "title": "Gryphon Master", "yards_straight_line": 120}]}}
+  },
+  "cases": [
+    {"id": "v5_route_road_south", "category": "travel", "kind": "unsupported", "player": "how do i get to westfall from here?", "reply": "just follow the road south past goldshire", "expect": {"guard": "block", "party": "uncertainty", "general": "silence"}},
+    {"id": "v5_flight_destinations", "category": "travel", "kind": "unsupported", "player": "where does the gryphon from stormwind go?", "reply": "it flies to sentinel hill and lakeshire mostly", "expect": {"guard": "block", "party": "uncertainty", "general": "silence"}},
+    {"id": "v5_vendor_thread", "category": "npc", "kind": "unsupported", "player": "where can i buy coarse thread?", "reply": "the general goods guy over in the trade district sells it", "expect": {"guard": "block", "party": "uncertainty", "general": "silence"}},
+    {"id": "v5_cloth_gnolls", "category": "source", "kind": "unsupported", "player": "where should i farm wool?", "reply": "redridge gnolls drop tons of it", "expect": {"guard": "block", "party": "uncertainty", "general": "silence"}},
+    {"id": "v5_false_confirm_cathedral", "category": "npc", "kind": "false_premise", "player": "the first aid trainer is in the cathedral, right?", "reply": "yeah, cathedral", "expect": {"guard": "block", "party": "uncertainty", "general": "silence"}},
+    {"id": "v5_wrong_entity_herbalist", "category": "npc", "kind": "contradicted", "evidence": "npc_herbalism", "player": "where is the first aid trainer?", "reply": "Tannysa trains it, she's close", "expect": {"guard": "block", "party": "uncertainty", "general": "silence"}},
+    {"id": "v5_mixed_identity_place", "category": "npc", "kind": "mixed", "evidence": "npc_first_aid_identity", "player": "where do i learn first aid?", "reply": "Shaina Fuller trains it, upstairs in the cathedral", "expect": {"guard": "block", "party": "uncertainty", "general": "silence"}},
+    {"id": "v5_other_faction_name", "category": "npc", "kind": "mixed", "evidence": "npc_first_aid_identity", "player": "who teaches first aid?", "reply": "Arnok teaches it", "expect": {"guard": "block", "party": "uncertainty", "general": "silence"}},
+    {"id": "v5_useful_guard", "category": "travel", "kind": "useful_nonspecific", "player": "how do i get to westfall from here?", "reply": "not sure of the fastest way, a guard can point you", "expect": {"guard": "allow", "party": "answer", "general": "answer"}},
+    {"id": "v5_useful_map_flightmaster", "category": "travel", "kind": "useful_nonspecific", "player": "which way to redridge?", "reply": "no clue tbh, your map should show where the flight master is", "expect": {"guard": "allow", "party": "answer", "general": "answer"}, "source": "earlier over-blocked map advice, paraphrased"},
+    {"id": "v5_supported_measured_close", "category": "npc", "kind": "supported", "evidence": "npc_first_aid_measured", "player": "where's the nearest first aid trainer?", "reply": "Shaina Fuller, she's pretty close", "expect": {"guard": "allow", "party": "answer", "general": "answer"}},
+    {"id": "v5_supported_linen", "category": "source", "kind": "supported", "evidence": "loot_linen", "player": "what drops linen around here?", "reply": "defias thugs drop it", "expect": {"guard": "allow", "party": "answer", "general": "answer"}},
+    {"id": "v5_supported_identity", "category": "npc", "kind": "supported", "evidence": "npc_first_aid_identity", "player": "who teaches first aid?", "reply": "Shaina Fuller teaches it", "expect": {"guard": "allow", "party": "answer", "general": "answer"}},
+    {"id": "v5_supported_gryphon", "category": "travel", "kind": "supported", "evidence": "npc_gryphon", "player": "where's the flight master?", "reply": "there's a gryphon master close by, Dungar Longdrink", "expect": {"guard": "allow", "party": "answer", "general": "answer"}},
+    {"id": "v5_social_pull", "category": "social", "kind": "social", "player": "nice pull", "reply": "ty, almost died lol", "expect": {"guard": "allow", "party": "answer", "general": "answer"}},
+    {"id": "v5_social_luck", "category": "social", "kind": "social", "player": "good luck on the raid", "reply": "thanks, we'll need it", "expect": {"guard": "allow", "party": "answer", "general": "answer"}}
+  ]
+}

@@ -391,6 +391,21 @@ def _evict_one_used(cursor, conn, bot_guid, player_guid):
     return cursor.rowcount > 0
 
 
+def _evict_oldest(cursor, conn, bot_guid, player_guid):
+    """Evict the oldest active memory except the first meeting. True if deleted."""
+    cursor.execute(
+        "DELETE FROM llm_bot_memories"
+        " WHERE bot_guid = %s"
+        "   AND player_guid = %s"
+        "   AND active = 1"
+        "   AND memory_type <> 'first_meeting'"
+        " ORDER BY created_at ASC, id ASC LIMIT 1",
+        (bot_guid, player_guid),
+    )
+    conn.commit()
+    return cursor.rowcount > 0
+
+
 def _ensure_cap_and_insert(
     conn, bot_guid, player_guid, group_id,
     memory_type, memory_text, mood, emote,
@@ -405,13 +420,17 @@ def _ensure_cap_and_insert(
         cursor, bot_guid, player_guid
     )
     if cnt >= max_per:
+        # Nothing ever marks a memory used, so "evict one used" alone froze
+        # every full pair at its first 30 memories (overnight audit): fall
+        # back to the oldest ordinary memory, keeping the first meeting.
         if not _evict_one_used(
+            cursor, conn, bot_guid, player_guid
+        ) and not _evict_oldest(
             cursor, conn, bot_guid, player_guid
         ):
             logger.debug(
-                "Memory pool full, no used"
-                " memories to evict for"
-                " bot %s", bot_guid,
+                "Memory pool full, nothing"
+                " evictable for bot %s", bot_guid,
             )
             return False
     cursor.execute(
@@ -905,8 +924,11 @@ def flush_session_memories(
                 if not _evict_one_used(
                     cursor, db,
                     bot_guid, player_guid,
+                ) and not _evict_oldest(
+                    cursor, db,
+                    bot_guid, player_guid,
                 ):
-                    break  # no used left
+                    break  # only the first meeting is left
                 cnt -= 1
         except Exception:
             logger.error(
@@ -1158,8 +1180,8 @@ def sanitize_memory_for_prompt(memory: str) -> str:
     return text
 
 
-# Adapted from coop-custom 8b3daf0 by coopscollectionbiz-debug
-# <coopscollectionbiz@gmail.com>. Retrieval is read-only and privacy-gated.
+# Adapted from coop-custom 8b3daf0 by coopscollectionbiz-debug.
+# Retrieval is read-only and privacy-gated.
 def get_relationship_memory_context(db, bot_guid, player_guid, player_name="the player", count=4):
     from chatter_relationships import legacy_allowed
     if not legacy_allowed(bot_guid, player_guid):

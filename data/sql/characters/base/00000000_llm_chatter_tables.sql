@@ -358,3 +358,11 @@ CREATE TABLE IF NOT EXISTS `llm_bot_memories` (
     INDEX `idx_bot_player_active` (`bot_guid`, `player_guid`, `active`),
     INDEX `idx_group`             (`group_id`, `active`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+-- World events running right now (mirrored by the worldserver; see
+-- updates/20261129_active_world_events.sql).
+CREATE TABLE IF NOT EXISTS `llm_chatter_active_events` (
+    `event_id` SMALLINT UNSIGNED NOT NULL,
+    `started_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (`event_id`)
+) ENGINE=InnoDB;

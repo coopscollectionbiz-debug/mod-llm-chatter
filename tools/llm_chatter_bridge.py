@@ -164,9 +164,12 @@ def process_pending_requests(
         # Mark stale undelivered messages as delivered so
         # C++ never picks them up (e.g. from a previous
         # session before the player logged out).
+        # A visible reason: without one these rows looked delivered to the
+        # rollout report and the evaluation log (overnight audit).
         cursor.execute("""
             UPDATE llm_chatter_messages
-            SET delivered = 1
+            SET delivered = 1,
+                drop_reason = COALESCE(drop_reason, 'stale_sweep_expired')
             WHERE delivered = 0
               AND deliver_at < NOW() - INTERVAL 5 MINUTE
         """)
@@ -847,6 +850,19 @@ def process_single_event(event, client, config):
                             (event_id,)
                         )
                         db.commit()
+                        # Count and log it: a group whose traits
+                        # are missing goes silent, and this was the
+                        # only exit with no trace at all.
+                        try:
+                            from chatter_metrics import _bump
+                            _bump('orphan_guard.expired')
+                        except Exception:
+                            pass
+                        logger.info(
+                            "orphan guard: %s event %s expired,"
+                            " group %s has no traits",
+                            event_type, event_id, gid,
+                        )
                         return False
                 else:
                     logger.warning(
@@ -874,12 +890,19 @@ def process_single_event(event, client, config):
                     " WHERE id = %s", (event_id,))
                 db.commit()
                 logger.debug("event %s %s quiet: %s", event_id, event_type, reason)
+                from chatter_evallog import record_event
+                record_event(event_id=event_id, event_type=event_type, status='suppressed',
+                             reason=f'lifecycle_{reason}')
                 return False
             poll_deliveries(db)
-            from chatter_evallog import scope as evallog_scope
+            from chatter_evallog import record_event, scope as evallog_scope
             with dispatch_context(db, event), event_context(db, config, event), \
                     evallog_scope(event_id, event_type):
-                return handler(db, client, config, event)
+                handled = handler(db, client, config, event)
+            # Content-free; why a declined event stayed quiet is in its 'decision' records.
+            record_event(event_id=event_id, event_type=event_type,
+                         status='handled' if handled else 'declined')
+            return handled
 
         # Unknown event type — no handler registered.
         # Mark as skipped so it doesn't block the
@@ -889,6 +912,8 @@ def process_single_event(event, client, config):
             " — skipping",
             event_type, event_id,
         )
+        from chatter_evallog import record_event
+        record_event(event_id=event_id, event_type=event_type, status='unknown_type')
         cursor.execute(
             "UPDATE llm_chatter_events "
             "SET status = 'skipped' "
@@ -904,6 +929,11 @@ def process_single_event(event, client, config):
             event_id, event_type,
             exc_info=True,
         )
+        try:
+            from chatter_evallog import record_event
+            record_event(event_id=event_id, event_type=event_type, status='failed', reason='handler_error')
+        except Exception:
+            pass
         # Try to mark as skipped
         try:
             if db:
@@ -1293,6 +1323,8 @@ def main():
     configure_relationships(config)
     from chatter_rss import configure as configure_rss, schedule_refresh
     configure_rss(config)
+    from chatter_subjects import configure as configure_subjects
+    configure_subjects(config)
     # Chatter 2.0: read-only world knowledge (lazy pooled connections, no
     # startup query) and content-free decision tracing.
     from chatter_knowledge import configure as configure_knowledge
@@ -2143,8 +2175,17 @@ def main():
                     if use_event_system:
                         # Delivery results for the eval log, read
                         # before delivered rows are pruned.
-                        from chatter_evallog import harvest_outcomes
+                        from chatter_evallog import harvest_cache, harvest_outcomes, remind_if_failed
                         harvest_outcomes(db)
+                        harvest_cache(db)  # before cache hygiene purges used/expired rows
+                        remind_if_failed()  # enabled-but-broken eval log stays visible
+                        # Stories whose idle line was dropped before reaching chat
+                        # (busy-channel hold) are given back while still fresh.
+                        from chatter_rss import settle_pending
+                        settle_pending(db)
+                        # Ambient quest subjects: cooldown starts on confirmed delivery.
+                        from chatter_subjects import settle_pending as settle_subjects
+                        settle_subjects(db)
                         cleanup_expired_events(
                             db, active_event_ids
                         )

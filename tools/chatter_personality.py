@@ -36,9 +36,26 @@ ARCHETYPES = {
     'serious': (5, (45, 45, 60, 35, 55, 65, 60, 10)),
 }
 INTERESTS = ('quests', 'dungeons', 'raids', 'pvp', 'professions', 'economy', 'alts')
-NEWS = ('none', 'none', 'none', 'gaming', 'technology', 'entertainment')
-# Extend editor options without altering the generator's established RNG pool.
-NEWS_OPTIONS = set(NEWS) | {'sports', 'science', 'general'}
+# News interests: video games and nerd culture only (owner decision, 2026-11-30).
+# Same pool size and order, so every other generated field is unchanged; the old
+# technology slot is now gaming and the old entertainment slot is now geek.
+NEWS = ('none', 'none', 'none', 'gaming', 'gaming', 'geek')
+NEWS_OPTIONS = set(NEWS)
+# Interests stored before that decision, mapped when a profile is read.
+LEGACY_NEWS = {'technology': 'gaming', 'entertainment': 'geek', 'sports': 'none', 'science': 'none',
+               'general': 'none'}
+
+
+def current_news(interests):
+    """Stored news interests in today's vocabulary, de-duplicated, never empty."""
+    out = []
+    for value in interests or ():
+        value = LEGACY_NEWS.get(value, value)
+        if value in NEWS_OPTIONS and value not in out:
+            out.append(value)
+    if len(out) > 1 and 'none' in out:
+        out.remove('none')
+    return out or ['none']
 STYLE_CHOICES = {
     'capitalization': ('lowercase', 'sentence case', 'mixed casual case'),
     'punctuation': ('minimal', 'ordinary punctuation'),
@@ -128,6 +145,7 @@ class ProfileStore:
                     profile.update(overrides)
             finally:
                 db.close()
+            profile['news_interests'] = current_news(profile.get('news_interests'))
             self.cache[guid] = profile
             if len(self.cache) > self.cache_size:
                 self.cache.popitem(last=False)
@@ -273,6 +291,10 @@ def willing_to_speak(name, guid=None, mode='normal', directly_addressed=False, q
             and (not question or random.random() * 100 < profile['question_frequency']))
 
 
+_FORCED_ALL = re.compile(r"(?:IMPORTANT: )?EVERY speaker MUST have at least one message[^A-Za-z]*"
+                         r"(?:do NOT skip any participant\.?)?")
+
+
 def flexible_conversation(prompt):
     """Retain JSON schema and length limits while allowing a natural early end."""
     def flexible(text):
@@ -287,6 +309,10 @@ def flexible_conversation(prompt):
         }
         for old, new in replacements.items():
             text = text.replace(old, new)
+        # Ten multi-bot templates still forced a line from everyone, which the
+        # "do not force a line from everyone" block above contradicted (overnight
+        # audit): let a listed speaker stay silent.
+        text = _FORCED_ALL.sub('Participation may be unequal; a listed speaker may stay silent.', text)
         return text
     if hasattr(prompt, 'system_prompt'):
         return type(prompt)(flexible(prompt.user_prompt), flexible(prompt.system_prompt))

@@ -8,6 +8,7 @@
 #include "LLMChatterBG.h"
 #include "LLMChatterGroup.h"
 #include "LLMChatterGroupInternal.h"
+#include "LLMChatterSayTurnPolicy.h"
 #include "LLMChatterShared.h"
 #include "LLMChatterWhisper.h"
 
@@ -166,7 +167,17 @@ Channel* EnsureBotInChatChannel(
             channelId);
 
     if (joinChan)
+    {
+        // A bot can be listed in the channel by its own channel list while the
+        // channel has no member entry for it (Channel::JoinChannel then returns
+        // early only when the channel has it, so the stale list entry would
+        // stay). Drop the stale entry so the join below re-adds both views.
+        if (bot->IsInChannel(joinChan)
+            && !LLMChatterChannelCompat::CanSpeakOrUnknown(
+                joinChan, bot->GetGUID()))
+            bot->LeftChannel(joinChan);
         joinChan->JoinChannel(bot, "");
+    }
 
     return joinChan;
 }
@@ -179,6 +190,9 @@ void EnsureBotInGeneralChannel(
         bot,
         ChatChannelId::GENERAL);
 }
+
+// Same window as the bridge (chatter_social.THREAD_SECONDS).
+constexpr uint32 GeneralThreadSeconds = 90;
 
 static std::map<uint64, time_t> _generalChatCooldowns;
 static std::mutex _generalChatCooldownsMutex;
@@ -946,16 +960,26 @@ public:
             if (gMap
                 && (gMap->IsRaid()
                     || gMap->IsBattleground()))
+            {
+                if (!IsPlayerBot(player))
+                    CountGeneralIngress(GeneralIngress::RaidOrBattleground);
                 return true;
+            }
         }
 
-        if (!player || IsPlayerBot(player) || !LLMChatterChannelCompat::CanSpeakOrUnknown(channel, player->GetGUID()))
+        if (!player || IsPlayerBot(player))
             return true;
+        if (!LLMChatterChannelCompat::CanSpeakOrUnknown(channel, player->GetGUID()))
+        {
+            CountGeneralIngress(GeneralIngress::NotSpeakable);
+            return true;
+        }
 
         // Ignore hidden addon traffic (DBM, Questie, ElvUI, ...);
         // it is real chat tagged LANG_ADDON, not player speech.
         if (language == LANG_ADDON)
         {
+            CountGeneralIngress(GeneralIngress::Addon);
             LogIgnoredAddonChat(
                 player, type, msg, "general");
             return true;
@@ -1031,10 +1055,21 @@ public:
             return true;
         if (sLLMChatterConfig
                 ->IsPlayerChatPrefixIgnored(safeMsg))
+        {
+            CountGeneralIngress(GeneralIngress::Prefix);
             return true;
-        // Every human General line counts for supersession, including lines the
-        // cooldown or reply chance below never turns into an event.
-        NoteReactiveHuman(GeneralReactiveAudience(player, channel->GetName()));
+        }
+        // Every human General line enters the reactive transcript and counts
+        // for supersession and answer detection, including lines the cooldown
+        // or reply chance below never turns into an event (a second player's
+        // answer inside the cooldown must still cancel a redundant reply).
+        std::string const audience = GeneralReactiveAudience(player, channel->GetName());
+        if (audience.size() > 512)
+        {
+            CountGeneralIngress(GeneralIngress::AudienceTooLong);
+            return true;
+        }
+        StoreReactiveChat(audience, player, false, safeMsg);
 
         uint32 zoneId = player->GetZoneId();
         uint64 generalContextKey =
@@ -1064,6 +1099,16 @@ public:
             zoneId, zoneId);
 
         time_t now = time(nullptr);
+        // A bot answered this player here within the thread window: the line
+        // continues that conversation, so the zone cooldown and the reply
+        // chance (which thin unprompted chatter) do not apply. The bridge
+        // routes it to the same bot (chatter_social.thread_partner).
+        bool const inThread = ReactiveThreadOpen(
+            audience, player->GetGUID().GetCounter(),
+            GeneralThreadSeconds);
+        if (inThread)
+            CountGeneralIngress(GeneralIngress::Thread);
+        if (!inThread)
         {
             std::lock_guard<std::mutex> guard(
                 _generalChatCooldownsMutex);
@@ -1074,19 +1119,38 @@ public:
                 && (now - it->second)
                    < (time_t)sLLMChatterConfig
                        ->_generalChatCooldown)
+            {
+                CountGeneralIngress(GeneralIngress::Cooldown);
                 return true;
+            }
         }
 
-        bool isQuestion =
-            !safeMsg.empty()
-            && safeMsg.back() == '?';
-        uint32 chance = isQuestion
+        // A question is always offered to a bot: the bridge and the fact
+        // check decide whether one can answer (review item P7, where a held
+        // news line left a leveling question unanswered after the roll).
+        // QuestionChance still thins lines that only end in '?'.
+        std::string unpunctuated = safeMsg;
+        unpunctuated.erase(
+            std::remove(unpunctuated.begin(), unpunctuated.end(), '?'),
+            unpunctuated.end());
+        // A wh-word or yes/no lead ("does anyone know...", "where is..."),
+        // not merely a trailing '?'.
+        bool const clearQuestion =
+            LLMChatterSayTurnPolicy::IsSayQuestion(unpunctuated);
+        bool isQuestion = clearQuestion
+            || (!safeMsg.empty() && safeMsg.back() == '?');
+        uint32 chance = (clearQuestion || inThread)
+            ? 100
+            : isQuestion
             ? sLLMChatterConfig
                 ->_generalChatQuestionChance
             : sLLMChatterConfig
                 ->_generalChatChance;
         if (urand(1, 100) > chance)
+        {
+            CountGeneralIngress(GeneralIngress::Chance);
             return true;
+        }
 
         {
             std::lock_guard<std::mutex> guard(
@@ -1094,7 +1158,7 @@ public:
             auto it =
                 _generalChatCooldowns.find(
                     generalContextKey);
-            if (it != _generalChatCooldowns.end()
+            if (!inThread && it != _generalChatCooldowns.end()
                 && (now - it->second)
                    < (time_t)sLLMChatterConfig
                        ->_generalChatCooldown)
@@ -1171,16 +1235,30 @@ public:
             }
         }
 
+        size_t const enumerated = zoneBots.size();
+        // Reply delivery sends on the asker's channel: it joins a bot that is
+        // not listed there, then requires Channel::CanSpeak. Apply that same
+        // rule to that same channel here, so the bridge is never offered a bot
+        // delivery would refuse (reactive_speaker_cannot_use_channel).
         zoneBots.erase(
             std::remove_if(
                 zoneBots.begin(), zoneBots.end(),
-                [](Player* b) {
-                    return !CanSpeakInGeneralChannel(b);
+                [channel](Player* b) {
+                    if (!CanSpeakInGeneralChannel(b))
+                        return true;
+                    return b->IsInChannel(channel)
+                        && !LLMChatterChannelCompat::CanSpeakOrUnknown(
+                            channel, b->GetGUID());
                 }),
             zoneBots.end());
+        for (size_t i = zoneBots.size(); i < enumerated; ++i)
+            CountGeneralIngress(GeneralIngress::SpeakerUnavailable);
 
         if (zoneBots.empty())
+        {
+            CountGeneralIngress(GeneralIngress::NoBots);
             return true;
+        }
 
         std::shuffle(
             zoneBots.begin(), zoneBots.end(),
@@ -1205,14 +1283,14 @@ public:
         botGuids += "]";
         botNames += "]";
 
-        std::string const audience = GeneralReactiveAudience(player, channel->GetName());
-        if (audience.size() > 512)
-            return true;
-        StoreReactiveChat(audience, player, false, safeMsg);
+        // General questions get the Party answer-versus-aside rule at delivery.
+        std::string const turn = NewReactiveTurn();
+        RegisterPartyReactiveTurn(audience, turn, player->GetGUID().GetCounter(), safeMsg);
+        CountGeneralIngress(GeneralIngress::Queued);
 
         std::string extraData = "{"
             "\"reactive_audience\":\"" + JsonEscape(audience) + "\","
-            "\"reactive_turn\":\"" + NewReactiveTurn() + "\","
+            "\"reactive_turn\":\"" + turn + "\","
             "\"player_name\":\"" +
                 JsonEscape(playerName) + "\","
             "\"player_gender\":" +

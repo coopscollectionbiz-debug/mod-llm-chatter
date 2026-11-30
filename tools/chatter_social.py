@@ -65,6 +65,93 @@ def superseded(history, player_guid, message):
     return any(not line.get('is_bot') for line in history[position + 1:])
 
 
+# -- Party: does a newer human line resolve the pending question? -----------------
+# Mirrors LLMChatterDeliveryPolicy::ShapePartyLine / PartyLineResolves (C++
+# delivery check); tools/tests/test_party_resolution.py keeps them in step.
+_WH = frozenset({'what', 'where', 'who', 'whom', 'whose', 'which', 'when', 'why', 'how', 'wheres', 'whats', 'hows'})
+_ANSWER_LEAD = frozenset({'yes', 'yeah', 'yep', 'yup', 'yea', 'ya', 'yah', 'ye', 'no', 'nope', 'nah', 'naw', 'sure',
+                          'ofc', 'correct', 'affirmative', 'negative'})
+_TOPIC_STOP = frozenset({
+    'the', 'and', 'you', 'your', 'are', 'for', 'can', 'any', 'anyone', 'does', 'did', 'was', 'were',
+    'will', 'would', 'should', 'could', 'have', 'has', 'had', 'that', 'this', 'with', 'what', 'where',
+    'who', 'whom', 'whose', 'which', 'when', 'why', 'how', 'wheres', 'whats', 'hows', 'all', 'not',
+    'but', 'get', 'got', 'just', 'now', 'too', 'out', 'off', 'its', "it's", "i'm", 'im', 'yeah', 'yes',
+    'nah', 'nope', 'yep', 'yup', 'sure', 'lol', 'lmao', 'omg', 'idk', 'hmm', 'hmmm', 'brb', 'tbh',
+    'there', 'here', 'then', 'them', 'they', 'him', 'her', 'his', 'she', 'our', "we're", "you're",
+    "don't", 'dont', "isn't", 'go', 'one', 'some', 'also', 'really', 'still', 'about', 'from', 'into',
+    'like', 'know', 'need', 'want', 'going', 'gonna', 'let', 'lets', "let's", 'ok', 'okay', 'good'})
+_UNSURE = frozenset({'idea', 'clue', 'idk', 'dunno', 'clueless'})
+_PARTY_WORD = re.compile(r"[A-Za-z'\u0080-\U0010ffff]+")
+
+
+@dataclass
+class LineShape:
+    question: bool = False
+    polar: bool = False
+    answer_lead: bool = False
+    withdrawal: bool = False
+    topic: tuple = ()
+
+
+def shape_line(text):
+    text = text or ''
+    words = [w.strip("'").casefold() for w in _PARTY_WORD.findall(text)]
+    words = [w for w in words if w][:64]
+    question = '?' in text or bool(words and words[0] in _WH)
+    withdrawal = False
+    topic = []
+    for i, w in enumerate(words):
+        nxt = words[i + 1] if i + 1 < len(words) else ''
+        if (w in ('nvm', 'nevermind', 'nm') or (w == 'never' and nxt == 'mind')
+                or (w in ('found', 'got', 'figured') and nxt == 'it') or (w == 'forget' and nxt == 'it')
+                or (w == 'all' and nxt == 'good')):
+            withdrawal = True
+        if len(w.encode('utf-8')) >= 3 and w not in _TOPIC_STOP and w not in topic and len(topic) < 16:
+            topic.append(w)
+    # "no idea", "not sure": an uncertainty lead is not an answer (mirrors C++).
+    head = words[1:4]
+    answer_lead = (bool(words and words[0] in _ANSWER_LEAD) and not any(w in _UNSURE for w in head)
+                   and not any(a == 'not' and b == 'sure' for a, b in zip(head, head[1:])))
+    return LineShape(question, question and not any(w in _WH for w in words),
+                     answer_lead, withdrawal, tuple(topic))
+
+
+def line_resolves(pending, asker_guid, later, later_guid):
+    """True when ``later`` (a newer human line) resolves the ``pending`` question."""
+    if int(later_guid) == int(asker_guid):
+        return later.withdrawal
+    if pending.polar and later.answer_lead:
+        return True
+    if later.question:
+        return False
+    shared = len(set(pending.topic) & set(later.topic))
+    return shared >= (1 if len(pending.topic) == 1 else 2)
+
+
+def party_superseded(history, player_guid, message):
+    """Why a Party or General turn should stay silent because of newer human lines, or ''.
+
+    A question stays open through an unrelated aside or an ambiguous
+    interjection; only a line that resolves it silences the reply
+    (``answered_by_human``). A non-question turn keeps the content-blind rule
+    (``conversation_moved_on``). Used by :func:`decide_party` and
+    :func:`decide_general`.
+    """
+    position = _turn_position(history, player_guid, message)
+    if position is None:
+        return ''
+    later = [line for line in history[position + 1:] if not line.get('is_bot')]
+    if not later:
+        return ''
+    pending = shape_line(message)
+    if not pending.question:
+        return 'conversation_moved_on'
+    for line in later:
+        if line_resolves(pending, player_guid, shape_line(line.get('message')), int(line.get('speaker_guid') or 0)):
+            return 'answered_by_human'
+    return ''
+
+
 def _prior_line(history, player_guid, message):
     """The line just before this turn in the scoped transcript (or None)."""
     position = _turn_position(history, player_guid, message)
@@ -96,13 +183,68 @@ def human_exchange(history, player_guid, message, window_seconds=120):
     return gap is None or gap <= window_seconds
 
 
+# A conversation thread: the bot that most recently answered this player keeps
+# the player's next unnamed lines, across other people's lines in between, for
+# THREAD_SECONDS after its last reply. Used by Party, General and Guild.
+THREAD_SECONDS = 90
+_THREAD_LOOKBACK = 14
+# Lines meant for everyone, not the thread partner ("anyone know...", "you guys").
+_GROUP_ADDRESS = re.compile(r"\b(?:anyone|anybody|any of you|everyone|everybody|you guys|you all|y'?all|"
+                            r"all of you|guys|folks|someone)\b", re.I)
+
+
+def addresses_group(message):
+    return bool(_GROUP_ADDRESS.search(message or ''))
+
+
+def continues_conversation(message, other_humans=()):
+    """A line that can carry an ongoing thread: not a bare acknowledgement
+    ("ok", "thx", "lol"), not opening with another human's name."""
+    from chatter_reactive import _ACK
+    text = (message or '').strip().casefold()
+    if not text or _ACK.fullmatch(text.rstrip('.!? ')):
+        return False
+    for name in other_humans or ():
+        if re.match(rf"^@?{re.escape(str(name).casefold())}\b", text):
+            return False
+    return len(text.split()) >= 2
+
+
+def thread_partner(history, player_guid, message, candidate_guids, window=THREAD_SECONDS):
+    """Guid of the bot this player is in a conversation with, or 0.
+
+    Scanning back from the player's turn: the newest bot line whose nearest
+    earlier human line is this player's is the partner, if it came within
+    ``window`` seconds of the turn (lines without timestamps count only when
+    within the lookback) and that bot can speak now (``candidate_guids``).
+    A line addressed to the whole group starts no thread.
+    """
+    if addresses_group(message):
+        return 0
+    position = _turn_position(history, player_guid, message)
+    end = position if position is not None else len(history)
+    turn = history[position] if position is not None else None
+    start = max(0, end - _THREAD_LOOKBACK)
+    for j in range(end - 1, start - 1, -1):
+        line = history[j]
+        if not line.get('is_bot'):
+            continue
+        asker = next((history[k] for k in range(j - 1, start - 1, -1) if not history[k].get('is_bot')), None)
+        if not asker or int(asker.get('speaker_guid') or 0) != int(player_guid):
+            continue
+        if turn is not None:
+            gap = _seconds_between(line, turn)
+            if gap is not None and gap > window:
+                return 0
+        guid = int(line.get('speaker_guid') or 0)
+        return guid if guid in {int(g) for g in candidate_guids} else 0
+    return 0
+
+
 def thread_holder(history, player_guid, message, bots):
-    """The bot this turn continues: it spoke the line just before the player's turn."""
-    prior = _prior_line(history, player_guid, message)
-    if not prior or not prior.get('is_bot'):
-        return None
-    guid = int(prior.get('speaker_guid') or 0)
-    return next((bot for bot in bots if int(bot['bot_guid']) == guid), None)
+    """The bot this turn continues (Party): the player's thread partner (thread_partner)."""
+    guid = thread_partner(history, player_guid, message, [b['bot_guid'] for b in bots])
+    return next((bot for bot in bots if int(bot['bot_guid']) == guid), None) if guid else None
 
 
 def already_answered(history, player_guid, message, window=6):
@@ -151,18 +293,28 @@ def score_candidates(message, bots, intents=(), firsthand=(), familiarity=None, 
 
 
 def decide_party(message, bots, other_humans=(), history=(), player_guid=0, intents=(), live=None,
-                 familiarity=None, profiles=None):
+                 familiarity=None, profiles=None, command_authority=None):
     """One responder or silence for a Party turn."""
     from chatter_group import _is_playerbot_command
     # Defence in depth: C++ ingress and the handler already drop commands.
     # "@heal follow" is a selector command; "@Thrall how are you" is chat.
-    if _is_playerbot_command(message or ''):
+    # command_authority: what this sender can make the group's bots run.
+    if _is_playerbot_command(message or '', command_authority):
         return Decision(False, reason='playerbot_command')
     history = list(history or ())
-    if superseded(history, player_guid, message):
-        return Decision(False, reason='conversation_moved_on')
+    moved_on = party_superseded(history, player_guid, message)
+    if moved_on:
+        return Decision(False, reason=moved_on)
     selection = select_party_responder(message, bots, other_humans)
     if selection is None:
+        # An ordinary line ("haha yeah that pull was rough") selects nobody,
+        # but inside a live conversation it is for the thread partner. A bare
+        # acknowledgement or a line opening with another human's name is not.
+        holder = thread_holder(history, player_guid, message, bots)
+        if holder is not None and continues_conversation(message, other_humans) \
+                and not human_exchange(history, player_guid, message) \
+                and not already_answered(history, player_guid, message):
+            return Decision(True, holder, False, 'continues_thread')
         return Decision(False, reason='not_addressed_to_bots')
     bot, addressed = selection
     if addressed:
@@ -172,14 +324,21 @@ def decide_party(message, bots, other_humans=(), history=(), player_guid=0, inte
     holder = thread_holder(history, player_guid, message, bots)
     wanted = (({'healer'} if _HEAL.search(message or '') else set())
               | ({'tank'} if _TANK.search(message or '') else set()))
-    if holder is not None and (not wanted or (holder.get('role') or '').casefold() in wanted):
-        # "nice, do you need linen?" right after Selwyn's line is for Selwyn,
-        # not whichever bot scores best; a role question still goes by role.
-        return Decision(True, holder, False, 'continues_thread')
     firsthand = set()
     if live and _RARE.search(message or ''):
         from chatter_live import firsthand_holders
         firsthand = firsthand_holders(live)
+    # The thread partner keeps the conversation ("nice, do you need linen?" a
+    # minute after Selwyn's answer is still for Selwyn) unless another bot is
+    # clearly the one to answer this line: the role asked for, or a bot that
+    # can see what is asked about when the partner cannot. That bot joins in
+    # for this line (one reply per line, as always) and the thread follows it.
+    # A role word in a statement inside the thread ("that pull was rough") is
+    # conversation, not a request for the tank; questions still go by role.
+    asks_role = bool(wanted) and '?' in (message or '')
+    if (holder is not None and (not asks_role or (holder.get('role') or '').casefold() in wanted)
+            and (not firsthand or int(holder['bot_guid']) in firsthand)):
+        return Decision(True, holder, False, 'continues_thread')
     scores = score_candidates(message, bots, intents, firsthand, familiarity, profiles)
     best = max(bots, key=lambda b: (scores.get(int(b['bot_guid']), 0), -int(b['bot_guid'])))
     reason = ('firsthand_evidence' if int(best['bot_guid']) in firsthand
@@ -190,16 +349,20 @@ def decide_party(message, bots, other_humans=(), history=(), player_guid=0, inte
 def decide_general(message, history=(), player_guid=0):
     """Silence a General turn whose moment passed or that bots already answered.
 
-    General is zone-wide: a newer human line in the same audience, or the
-    same person repeating a question a bot just answered, means a reply now
-    would be noise. Responder choice stays with the General handler.
+    General is zone-wide. A question stays open through an unrelated aside;
+    a newer human line that resolves it (an answer, or the asker withdrawing)
+    silences the reply (``answered_by_human``), the same rule the worldserver
+    applies at delivery. A non-question turn keeps the content-blind rule
+    (``conversation_moved_on``). The same person repeating a question a bot
+    just answered is also noise. Responder choice stays with the handler.
     """
     from chatter_group import _is_playerbot_command
     if _is_playerbot_command(message or ''):
         return Decision(False, reason='playerbot_command')
     history = list(history or ())
-    if superseded(history, player_guid, message):
-        return Decision(False, reason='conversation_moved_on')
+    moved_on = party_superseded(history, player_guid, message)
+    if moved_on:
+        return Decision(False, reason=moved_on)
     if already_answered(history, player_guid, message):
         return Decision(False, reason='already_answered')
     if human_exchange(history, player_guid, message):

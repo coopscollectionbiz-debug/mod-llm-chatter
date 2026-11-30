@@ -141,8 +141,16 @@ def verdict(text, reject_soft=2):
 
 
 def unslop_prompt(text):
-    """Dash and quote normalisation for prompt text (links untouched)."""
-    return _outside_links(text, _normalise) if text else text
+    """Dash and quote normalisation for prompt text (links and DATA records untouched).
+
+    DATA lines are quoted game data: "Expert First Aid - Under Wraps" is an
+    item name, and rewriting its dash to a comma changed the name the model
+    was given (knowledge audit 2026-11-29).
+    """
+    if not text:
+        return text
+    return '\n'.join(line if line.lstrip().startswith('{"kind"') else _outside_links(line, _normalise)
+                     for line in text.split('\n'))
 
 
 STYLE_RULE = ('CHAT STYLE: type like a player in game chat. No em dashes. No assistant phrases '

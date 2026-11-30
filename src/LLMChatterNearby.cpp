@@ -78,6 +78,17 @@ struct NearbyCreatureCheck
 static std::map<std::string, time_t> _goNameCooldowns;
 static std::map<std::string, time_t> _nearbyCooldownCache;
 
+// Where each group last got a nearby-object line. A group standing in one
+// spot (AFK in a city, waiting at a summoning stone) has nothing new to
+// look at, so it waits the full name cooldown before another remark.
+struct NearbySpot
+{
+    uint32 mapId;
+    float x, y, z;
+    time_t at;
+};
+static std::map<uint32, NearbySpot> _nearbyLastSpot;
+
 static bool IsOnNearbyCooldown(
     const std::string& cooldownKey,
     uint32 cooldownSeconds)
@@ -318,6 +329,17 @@ void CheckNearbyGameObjects()
         }
     }
 
+    for (auto it = _nearbyLastSpot.begin();
+         it != _nearbyLastSpot.end();)
+    {
+        if (now - it->second.at
+            > (time_t)sLLMChatterConfig
+                  ->_nearbyObjectNameCooldown)
+            it = _nearbyLastSpot.erase(it);
+        else
+            ++it;
+    }
+
     EvictEmoteCooldowns();
 
     WorldSessionMgr::SessionMap const& sessions =
@@ -378,6 +400,29 @@ void CheckNearbyGameObjects()
                 sLLMChatterConfig
                     ->_nearbyObjectCooldown))
             continue;
+
+        uint32 groupCounter = group->GetGUID().GetCounter();
+        auto spotIt = _nearbyLastSpot.find(groupCounter);
+        if (spotIt != _nearbyLastSpot.end())
+        {
+            NearbySpot const& spot = spotIt->second;
+            if (now - spot.at
+                    > (time_t)sLLMChatterConfig
+                          ->_nearbyObjectNameCooldown)
+            {
+                _nearbyLastSpot.erase(spotIt);
+            }
+            else if (sLLMChatterConfig
+                         ->_nearbyObjectStationaryYards > 0
+                && spot.mapId == player->GetMapId()
+                && player->GetExactDist(
+                       spot.x, spot.y, spot.z)
+                    < float(sLLMChatterConfig
+                          ->_nearbyObjectStationaryYards))
+            {
+                continue;
+            }
+        }
 
         if (urand(1, 100)
             > sLLMChatterConfig
@@ -532,6 +577,13 @@ void CheckNearbyGameObjects()
         if (candidates.empty())
             continue;
 
+        // A sightseeing remark must not land on a live conversation: on
+        // staging one answered the previous question with an invented
+        // profession 3 s after a human asked. Hold it while a human's party
+        // line is fresh (in-memory reactive state, no query).
+        if (PartyHumanSpokeRecently(group, 30))
+            continue;
+
         static std::mt19937 rng(std::random_device{}());
         std::shuffle(candidates.begin(),
             candidates.end(), rng);
@@ -645,6 +697,10 @@ void CheckNearbyGameObjects()
             false);
 
         SetNearbyCooldown(cooldownKey);
+        _nearbyLastSpot[groupCounter] = {
+            player->GetMapId(), player->GetPositionX(),
+            player->GetPositionY(), player->GetPositionZ(),
+            now};
         for (auto& c : candidates)
         {
             std::string nameCd = fmt::format(

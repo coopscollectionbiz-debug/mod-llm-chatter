@@ -53,6 +53,14 @@ PRIORITY = {
     'loot': 85,
     'boss': 80,
     'npc_service': 75,
+    'route': 75,
+    'dungeon': 80,
+    'zone_levels': 60,
+    'dungeon_location': 80,
+    'self_profile': 90,
+    'world_events': 80,
+    'route_safety': 70,
+    'asker_flights': 70,
     'quest_progress': 70,
     'group_fact': 50,
     'relationship': 30,
@@ -108,8 +116,14 @@ class Evidence:
     def priority(self):
         return PRIORITY.get(self.kind, 40)
 
-    def render(self, now=None):
-        """One compact, JSON-quoted line. Values are data, never instructions."""
+    def render(self, now=None, max_chars=None):
+        """One compact, JSON-quoted line. Values are data, never instructions.
+
+        With ``max_chars``, a line that is too long drops entries from the end
+        of its longest lists (counted in ``omitted``) until it fits, or returns
+        '' if it cannot. A dropped entry never reaches the prompt, so a reply
+        naming it is unsupported.
+        """
         payload = {'kind': self.kind, 'source': self.source,
                    'status': STATUS_HINT[self.status]}
         if self.source == 'observed':
@@ -117,8 +131,27 @@ class Evidence:
         payload.update(self.facts)
         if self.note:
             payload['note'] = self.note
-        return json.dumps(payload, ensure_ascii=False, separators=(',', ':'),
-                          default=str)
+        line = json.dumps(payload, ensure_ascii=False, separators=(',', ':'), default=str)
+        if max_chars is None or len(line) <= max_chars:
+            return line
+        payload = json.loads(line)
+        omitted = 0
+        while len(line) > max_chars:
+            lists = [k for k, v in payload.items() if isinstance(v, list) and len(v) > 1]
+            if not lists:
+                return ''
+            longest = max(lists, key=lambda k: len(json.dumps(payload[k])))
+            items = payload[longest]
+            if longest == 'steps' and len(items) > 2:
+                # A route keeps where it starts and where it ends; middle steps go first.
+                middle = len(items) // 2
+                payload[longest] = items[:middle] + items[middle + 1:]
+            else:
+                payload[longest] = items[:-1]
+            omitted += 1
+            payload['omitted'] = omitted
+            line = json.dumps(payload, ensure_ascii=False, separators=(',', ':'), default=str)
+        return line
 
 
 def usable(evidence, audience, now=None, world=None):
@@ -141,7 +174,11 @@ def render_block(evidence, audience, budget=900, now=None, world=None):
                        key=lambda e: (-e.priority(), e.age(now))):
         line = item.render(now)
         if size + len(line) + 1 > budget:
-            continue
+            # Too long for what is left: shorten its lists rather than drop
+            # the record (a 12-source loot answer used to vanish entirely).
+            line = item.render(now, max_chars=budget - size - 1)
+            if not line:
+                continue
         lines.append(line)
         used.append(item)
         size += len(line) + 1

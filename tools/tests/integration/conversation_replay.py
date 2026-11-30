@@ -259,6 +259,30 @@ class Replay:
         send = pickup + model_s + delay
         self.deliver(window, outcome, speaker, result.message, send, expiry, surface)
 
+    def _delivery_drop(self, window, superseding):
+        """The revision's own delivery rule for a Party/General reply after newer human lines.
+
+        Revisions with the resolver (PartyReplyDropReason / ReactiveReplyDropReason
+        in src, line_resolves in tools) drop a reply to a question only when a
+        newer line resolves it; earlier revisions were content-blind.
+        """
+        try:
+            from chatter_social import line_resolves, shape_line
+        except ImportError:
+            return 'superseded_by_human'
+        if 'PartyReplyDropReason' not in self.src_text:
+            return 'superseded_by_human'
+        probe = window['probe']
+        pending = shape_line(probe['text'])
+        if not pending.question:
+            return 'superseded_by_human'
+        asker = 1
+        for line in superseding:
+            who = 1 if line['who'] == probe['who'] else 2
+            if line_resolves(pending, asker, shape_line(line['text']), who):
+                return 'answered_by_human'
+        return ''
+
     def deliver(self, window, outcome, speaker, text, send, expiry, surface):
         later = [l for l in window.get('later', []) if not self.is_bot(l['who'])]
         if send > expiry:
@@ -268,9 +292,11 @@ class Replay:
         superseding = [l for l in later if l['t'] < send]
         asker = window['probe']['who']
         if surface in ('party', 'general') and self.cpp_party_supersede and superseding:
-            outcome['suppressed'].append({'stage': 'delivery', 'reason': 'superseded_by_human', 'speaker': speaker,
-                                          'text': text, 't': round(send, 2)})
-            return
+            reason = self._delivery_drop(window, superseding)
+            if reason:
+                outcome['suppressed'].append({'stage': 'delivery', 'reason': reason, 'speaker': speaker,
+                                              'text': text, 't': round(send, 2)})
+                return
         if surface == 'guild':
             same = [l for l in superseding if l['who'] == asker]
             other = [l for l in superseding if l['who'] != asker]

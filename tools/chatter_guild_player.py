@@ -117,8 +117,8 @@ def _fetch_session_context(
     summary = str(session.get('summary') or '').strip()
 
     cursor.execute(
-        "SELECT id, speaker_name, is_bot, "
-        "source_kind, message "
+        "SELECT id, speaker_guid, speaker_name, is_bot, "
+        "source_kind, message, created_at "
         "FROM llm_guild_session_history "
         "WHERE session_id = %s "
         "ORDER BY id DESC LIMIT %s",
@@ -462,6 +462,13 @@ def _reply_delays(
     cumulative = float(
         random.randint(delay_min, delay_max)
     )
+    # A short reply does not wait the full first-reply window: reading the
+    # player's line plus typing the reply caps it (review: a one-word guild
+    # reply arrived after about 12 s and was marked too slow).
+    if messages:
+        first = len(str(messages[0].get('message') or ''))
+        cap = 2.0 + len(player_message) / 15.0 + first / 6.0 + random.uniform(0.0, 1.5)
+        cumulative = min(cumulative, max(2.0, cap))
     delays = []
     previous_length = len(player_message)
     for index, message in enumerate(messages):
@@ -1320,17 +1327,25 @@ def process_guild_player_message_event(
     multi_addressed = bool(
         addressed.get('multi_addressed')
     )
+    # The bot this player is talking with (chatter_social.thread_partner: its
+    # latest reply to them within 90 s, across other lines).
+    from chatter_social import thread_partner
+    partner = thread_partner(recent, player_guid, player_message,
+                             [c['guid'] for c in candidates]) if memory_enabled else 0
+    partner_name = next((c['name'] for c in candidates if c['guid'] == partner), '')
     if (
         memory_enabled
         and not addressed.get('bot')
         and not multi_addressed
     ):
-        continuity_target = _immediately_prior_bot(
-            recent,
-            candidates,
-            player_name,
-            player_message,
-        )
+        # The thread partner, else the bot directly before this turn.
+        continuity_target = partner_name \
+            or _immediately_prior_bot(
+                recent,
+                candidates,
+                player_name,
+                player_message,
+            )
         if continuity_target:
             addressed = dict(addressed)
             addressed['bot'] = continuity_target
@@ -1342,7 +1357,13 @@ def process_guild_player_message_event(
             )
     brief_casual = bool(addressed.get('brief_casual'))
     reply_optional = bool(addressed.get('reply_optional'))
-    if not should_reply_to_optional_casual(config, addressed):
+    # A line inside a live thread is a reply to that bot: like a named line, it
+    # skips the optional-casual roll (General does the same via in_thread).
+    in_thread = bool(partner_name) and not multi_addressed and \
+        str(addressed.get('bot') or '').casefold() == partner_name.casefold()
+    if in_thread:
+        logger.info("guild_player_message player=%s continues_thread=%s", player_name, partner_name)
+    if not in_thread and not should_reply_to_optional_casual(config, addressed):
         logger.info(
             "guild_player_message player=%s left unanswered "
             "after optional-casual RNG",
@@ -1350,7 +1371,12 @@ def process_guild_player_message_event(
         )
         _mark_event(db, event_id, 'skipped')
         return False
-    if reply_optional or (brief_casual and not multi_addressed):
+    if in_thread or reply_optional or (brief_casual and not multi_addressed):
+        # A thread line goes to the partner alone; nobody piles on.
+        topology, responder_count = 'single', 1
+    elif extra.get('human_answered_recently'):
+        # A human just answered someone's question here (C++ GuildHumanAnswerTurn):
+        # at most one bot joins in (review item P3).
         topology, responder_count = 'single', 1
     else:
         topology, responder_count = _question_topology(
@@ -1375,7 +1401,8 @@ def process_guild_player_message_event(
     )
     responders = [
         responder for responder in responders
-        if willing_to_speak(
+        # The thread partner was just talking with this player: no personality roll.
+        if (in_thread and responder['name'] == partner_name) or willing_to_speak(
             responder['name'], responder['guid'], get_chatter_mode(config),
             # A question to the guild is addressed to whoever answers it.
             directly_addressed=bool(addressed.get('bot') == responder['name'] or multi_addressed
@@ -1383,6 +1410,7 @@ def process_guild_player_message_event(
         )
     ]
     if not responders:
+        logger.info("guild_player_message player=%s quiet: responders_declined", player_name)
         _mark_event(db, event_id, 'skipped')
         return False
 
@@ -1521,6 +1549,7 @@ def process_guild_player_message_event(
         )
 
     if not messages:
+        logger.info("guild_player_message player=%s quiet: no_messages", player_name)
         _mark_event(db, event_id, 'skipped')
         return False
 

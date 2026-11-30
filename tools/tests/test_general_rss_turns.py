@@ -121,8 +121,12 @@ def test_a_story_is_promoted_once_while_fresh(tmp_path, offline):
     assert service.store.reserve(article, 2, clock[0], 60, 60, 60, 2, 0)  # 0 = previous unlimited behaviour
 
 
-def test_rss_rules_credit_the_source_like_a_player():
-    assert 'never say "the feed"' in rss.RULES and 'do not copy the title word for word' in rss.RULES
+def test_rss_rules_bring_news_up_like_a_player_without_citing_it():
+    # Owner review: "...via PCMag" sounds manufactured; players say "did anyone else see...".
+    assert 'Never name a website, outlet, publication or author' in rss.RULES
+    assert 'ask if anyone else saw it' in rss.RULES and 'not the coverage' in rss.RULES
+    assert '"feed" or "RSS"' in rss.RULES and 'do not copy the title' in rss.RULES
+    assert 'credit' not in rss.RULES.casefold() and 'attribute' not in rss.RULES.casefold()
 
 
 def test_anyone_question_gets_one_answer_and_two_named_bots_may_both_reply(monkeypatch):
@@ -168,6 +172,6 @@ def test_a_players_question_is_not_optional_chatter_for_the_answering_bot():
     assert optional < 0.35 and addressed > 0.75  # why the flag matters
     general = (TOOLS / 'chatter_general.py').read_text(encoding='utf-8')
     body = general[general.index('def process_general_player_msg_event'):]
-    assert "or '?' in player_message)):" in body[:body.index('bot1_race = primary')]
+    assert "directly_addressed=named or in_thread or '?' in player_message):" in body[:body.index('bot1_race = primary')]
     guild = (TOOLS / 'chatter_guild_player.py').read_text(encoding='utf-8')
     assert "or '?' in player_message)," in guild

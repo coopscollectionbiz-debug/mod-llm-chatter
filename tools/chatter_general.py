@@ -10,10 +10,12 @@ bot selection by zone.
 """
 
 from chatter_personality import willing_to_speak
+from chatter_trace import record as trace
 
 import logging
 import random
 import re
+import time
 
 # Module-level config defaults (set by init_general_config)
 _chat_history_limit = 10
@@ -317,7 +319,7 @@ def _resolve_zone_context(extra_data):
 def _select_primary_bot(
     db, client, config, bot_guids, bot_names,
     player_name, player_message, mode,
-    chat_hist="",
+    chat_hist="", thread_guid=0,
 ):
     """Pick the primary bot for a General reaction.
 
@@ -367,6 +369,13 @@ def _select_primary_bot(
     if addressed:
         for i, name in enumerate(bot_names):
             if name == addressed:
+                bot1_idx = i
+                break
+    if bot1_idx is None and thread_guid:
+        # Nobody named: the bot already talking with this player keeps the
+        # conversation (chatter_social.thread_partner).
+        for i, guid in enumerate(bot_guids):
+            if int(guid) == int(thread_guid):
                 bot1_idx = i
                 break
     if bot1_idx is None:
@@ -708,6 +717,17 @@ def _build_general_followup_prompt(
     return prompt
 
 
+def _skip_general(db, event_id, reason, **fields):
+    """Mark a General player turn skipped with a content-free reason.
+
+    Counted as ``skipped.social.<reason>`` and, with tracing on, one trace
+    line; the evaluation log gets the decision. Never the player's text.
+    """
+    trace(event_id=event_id, surface='general', decision='silent', reason=reason, **fields)
+    mark_event(db, event_id, 'skipped')
+    return False
+
+
 def process_general_player_msg_event(
     event, db, client, config
 ):
@@ -724,13 +744,11 @@ def process_general_player_msg_event(
     )
 
     if not extra_data:
-        mark_event(db, event_id, 'skipped')
-        return False
+        return _skip_general(db, event_id, 'no_extra_data')
 
     audience = extra_data.get('reactive_audience', '')
     if not audience.startswith('general:') or not extra_data.get('reactive_turn'):
-        mark_event(db, event_id, 'skipped')
-        return False
+        return _skip_general(db, event_id, 'unscoped_turn')
 
     player_name = extra_data.get(
         'player_name', 'someone'
@@ -774,8 +792,7 @@ def process_general_player_msg_event(
     subzone_lore = ''
 
     if not zone_id or not player_message:
-        mark_event(db, event_id, 'skipped')
-        return False
+        return _skip_general(db, event_id, 'no_zone_or_message')
 
     # Parse and resolve WoW links in message
     link_context = ""
@@ -787,8 +804,8 @@ def process_general_player_msg_event(
     )
 
     if not bot_guids:
-        mark_event(db, event_id, 'skipped')
-        return False
+        return _skip_general(db, event_id, 'no_eligible_bots',
+                             scores={'offered': original_count})
 
     try:
         mode = get_chatter_mode(config)
@@ -802,21 +819,24 @@ def process_general_player_msg_event(
             if not social.respond:
                 logger.info("[GEN-FLOW] player-react quiet: %s | player=%s",
                             social.reason, player_name)
-                mark_event(db, event_id, 'skipped')
-                return False
+                return _skip_general(db, event_id, social.reason)
         recent_msgs = [row['message'] for row in history if row['is_bot']]
         chat_hist = _format_general_history(history)
 
         # Pick primary bot and decide conv vs stmt
+        from chatter_social import thread_partner
+        thread_guid = thread_partner(history, int(event.get('subject_guid') or 0), raw_player_message,
+                                     [int(g) for g in bot_guids])
         primary = _select_primary_bot(
             db, client, config, bot_guids,
             bot_names, player_name,
             player_message, mode,
-            chat_hist=chat_hist,
+            chat_hist=chat_hist, thread_guid=thread_guid,
         )
+        if thread_guid and int(primary.get('bot1_guid') if primary else 0) == thread_guid:
+            logger.info("[GEN-FLOW] continues_thread | player=%s bot=%s", player_name, thread_guid)
         if not primary:
-            mark_event(db, event_id, 'skipped')
-            return False
+            return _skip_general(db, event_id, 'speaker_info_missing')
 
         bot1_guid = primary['bot1_guid']
         bot1_idx = primary['bot1_idx']
@@ -824,12 +844,36 @@ def process_general_player_msg_event(
         # A player's question is addressed to whoever answers it: the
         # optional-chatter initiation odds (about 27% for an average bot)
         # silently dropped most General questions after the addressee call.
-        if not willing_to_speak(
-                bot1_name, bot1_guid, mode,
-                directly_addressed=(bot1_name.casefold() in player_message.casefold()
-                                    or '?' in player_message)):
-            mark_event(db, event_id, 'skipped')
-            return False
+        named = bot1_name.casefold() in player_message.casefold()
+        # A thread partner is being spoken to, just as if named.
+        in_thread = bool(thread_guid) and int(bot1_guid) == int(thread_guid)
+        if not willing_to_speak(bot1_name, bot1_guid, mode,
+                                directly_addressed=named or in_thread or '?' in player_message):
+            # An unaddressed question is for anyone in the zone: when the
+            # randomly picked bot passes (about 1 in 4), ask the other
+            # candidates in turn instead of leaving the player unanswered.
+            # A bot the player named keeps its right to stay quiet.
+            fallback = None
+            if '?' in player_message and not named:
+                others = [i for i in range(len(bot_guids)) if i != bot1_idx]
+                random.shuffle(others)
+                for index in others[:3]:
+                    guid = int(bot_guids[index])
+                    name = bot_names[index] if index < len(bot_names) else ''
+                    if name and willing_to_speak(name, guid, mode, directly_addressed=True):
+                        info = _get_bot_info(db, guid)
+                        if info:
+                            fallback = (index, guid, info)
+                            break
+            if fallback is None:
+                return _skip_general(db, event_id, 'speaker_not_willing', bot_guid=bot1_guid)
+            bot1_idx, bot1_guid, info = fallback
+            bot1_name = info['name']
+            primary.update(bot1_guid=bot1_guid, bot1_idx=bot1_idx, bot1_name=info['name'],
+                           bot1_race=get_race_name(info['race']), bot1_class=get_class_name(info['class']),
+                           bot1_class_id=info['class'], bot1_level=info['level'],
+                           bot1_gender=get_gender_label(info['gender']),
+                           bot1_traits=resolve_player_personality(info['name'], mode=mode, guid=bot1_guid)[0])
         bot1_race = primary['bot1_race']
         bot1_class = primary['bot1_class']
         bot1_class_id = primary['bot1_class_id']
@@ -851,8 +895,7 @@ def process_general_player_msg_event(
                 "after optional-casual RNG | player=%s",
                 player_name,
             )
-            mark_event(db, event_id, 'skipped')
-            return False
+            return _skip_general(db, event_id, 'optional_casual_left', bot_guid=bot1_guid)
 
         # Talent context injection
         speaker_talent = None
@@ -915,7 +958,8 @@ def process_general_player_msg_event(
         if str(config.get('LLMChatter.Dialogue.Pipeline', '2')) == '2':
             from chatter_reply import event_deadline, with_public_knowledge
             prompt1, general_knowledge = with_public_knowledge(
-                config, prompt1, raw_player_message, event_deadline(db, event_id))
+                config, prompt1, raw_player_message, event_deadline(db, event_id), zone_id=zone_id,
+                asker=player_name, speaker_guid=bot1_guid)
             if general_knowledge:
                 zone_meta['knowledge'] = general_knowledge
 
@@ -930,6 +974,10 @@ def process_general_player_msg_event(
             zone_meta['target_talent'] = (
                 target_talent
             )
+        # Like Party: no request when too little of the reply window remains
+        # (a slow addressee call or a backlog already used it up).
+        from chatter_reply import event_deadline
+        deadline = event_deadline(db, event_id)
         response1 = call_llm(
             client, prompt1, config,
             max_tokens_override=max_tokens,
@@ -939,11 +987,16 @@ def process_general_player_msg_event(
             ),
             label='general_player_msg',
             metadata=zone_meta,
+            deadline=deadline,
         )
 
         if not response1:
-            mark_event(db, event_id, 'skipped')
-            return False
+            expired = deadline is not None and time.monotonic() >= deadline
+            return _skip_general(db, event_id, 'deadline_expired' if expired else 'provider_no_response',
+                                 bot_guid=bot1_guid)
+        if deadline is not None and time.monotonic() >= deadline:
+            # Generated after the event expired: the worldserver would refuse it.
+            return _skip_general(db, event_id, 'deadline_expired', bot_guid=bot1_guid)
 
         parsed1 = parse_single_response(response1)
         if (parsed1.get('action')
@@ -976,14 +1029,13 @@ def process_general_player_msg_event(
             )
             msg1 = cleanup_message(msg1)
         if not msg1:
-            mark_event(db, event_id, 'skipped')
-            return False
+            return _skip_general(db, event_id, 'empty_reply', bot_guid=bot1_guid,
+                                 fallback=bool((zone_meta or {}).get('rejected')))
         if (
             brief_casual
             and not brief_casual_response_fits(msg1)
         ):
-            mark_event(db, event_id, 'skipped')
-            return False
+            return _skip_general(db, event_id, 'brief_casual_misfit', bot_guid=bot1_guid)
         msg1 = shorten_chat_message(msg1)
 
 
@@ -1011,6 +1063,7 @@ def process_general_player_msg_event(
             sequence=0,
             delivery_reason="player_general_msg",
         )
+        trace(event_id=event_id, surface='general', outcome='queued', bot_guid=bot1_guid)
         maybe_queue_group_general_reaction(
             db, config,
             bot1_guid, bot1_name, msg1,

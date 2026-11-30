@@ -5,6 +5,7 @@
 #include "LLMChatterGuild.h"
 
 #include "LLMChatterConfig.h"
+#include "LLMChatterDeliveryPolicy.h"
 #include "LLMChatterShared.h"
 
 #include "DatabaseEnv.h"
@@ -34,6 +35,63 @@ namespace
 std::mutex sGuildActivityMutex;
 std::unordered_map<uint32, time_t>
     sLastGuildPlayerInteraction;
+
+// The latest human question per guild, as a line shape (word hashes and
+// flags, never text), and when another human answered it.
+struct GuildOpenQuestion
+{
+    uint32 asker = 0;
+    LLMChatterDeliveryPolicy::PartyLineShape shape;
+    time_t askedAt = 0;
+    time_t answeredAt = 0;
+};
+std::mutex sGuildQuestionMutex;
+std::unordered_map<uint32, GuildOpenQuestion> sGuildOpenQuestions;
+constexpr time_t GuildQuestionOpenSeconds = 90;
+constexpr time_t GuildHumanReplySeconds = 30;
+constexpr time_t GuildAnsweredWindowSeconds = 60;
+
+// True when this human line answers another human's open question (or the
+// asker withdraws it): the line gets no bot turn. `answeredRecently` is set
+// when a human answered within the last minute (at most one bot replies).
+bool GuildHumanAnswerTurn(uint32 guildId, uint32 speakerGuid,
+    std::string const& message, bool& answeredRecently)
+{
+    LLMChatterDeliveryPolicy::PartyLineShape shape =
+        LLMChatterDeliveryPolicy::ShapePartyLine(message);
+    time_t const now = time(nullptr);
+    std::lock_guard<std::mutex> lock(sGuildQuestionMutex);
+    if (sGuildOpenQuestions.size() > 4096)
+        sGuildOpenQuestions.clear();
+    auto it = sGuildOpenQuestions.find(guildId);
+    if (it != sGuildOpenQuestions.end())
+    {
+        GuildOpenQuestion& open = it->second;
+        // Another human's statement right after the question is that human
+        // exchange, not a turn for bots ("tab 2, ask me if you can't see it"
+        // shares one word with "which guild bank tab has the cloth?", too few
+        // for the content rule; review windows R08/R28).
+        bool const humanReply = speakerGuid != open.asker && !shape.question
+            && now - open.askedAt <= GuildHumanReplySeconds;
+        if (!open.answeredAt && now - open.askedAt <= GuildQuestionOpenSeconds
+            && open.shape.question
+            && (humanReply
+                || LLMChatterDeliveryPolicy::PartyLineResolves(
+                    open.shape, open.asker, shape, speakerGuid)))
+        {
+            open.answeredAt = now;
+            return true;
+        }
+        answeredRecently = open.answeredAt
+            && now - open.answeredAt <= GuildAnsweredWindowSeconds;
+    }
+    // A new question opens a fresh record; this turn still carries the
+    // recent-answer flag computed above.
+    if (shape.question)
+        sGuildOpenQuestions[guildId] =
+            GuildOpenQuestion{speakerGuid, std::move(shape), now, 0};
+    return false;
+}
 
 struct PendingGuildLoginGreeting
 {
@@ -236,7 +294,10 @@ void CancelSupersededGuildReplies(
         "JOIN llm_chatter_events e "
         "ON e.id = m.event_id "
         "SET m.delivered = 1, "
-        "m.delivered_at = NOW() "
+        "m.delivered_at = NOW(), "
+        // Visible as a suppression: without a reason these rows looked
+        // delivered to the rollout report and the evaluation log.
+        "m.drop_reason = 'guild_superseded_turn' "
         "WHERE m.delivered = 0 "
         "AND e.event_type = 'guild_player_message' "
         "AND CAST(JSON_UNQUOTE(JSON_EXTRACT("
@@ -497,6 +558,22 @@ void HandleGuildPlayerMessage(
     uint32 guildId = player->GetGuildId();
     NoteGuildPlayerInteraction(guildId);
 
+    // A human answered another human's open question (the Party/General
+    // answer rule): the pending bot replies were cancelled above, and the
+    // answer itself gets no bot turn. For a minute afterwards at most one
+    // bot replies (human_answered_recently; review item P3).
+    bool humanAnsweredRecently = false;
+    if (GuildHumanAnswerTurn(guildId, player->GetGUID().GetCounter(),
+            message, humanAnsweredRecently))
+    {
+        LOG_DEBUG(
+            "module",
+            "LLMChatter: Guild line answers an open human "
+            "question; no bot turn guild={}",
+            guildId);
+        return;
+    }
+
     std::vector<Player*> bots =
         GetEligibleGuildBots(
             guildId,
@@ -535,6 +612,7 @@ void HandleGuildPlayerMessage(
         R"("player_gender":{},)"
         R"("player_message":"{}",)"
         R"("team":"{}",)"
+        R"("human_answered_recently":{},)"
         R"("candidates":{}}})",
         guildId,
         JsonEscape(guildName),
@@ -545,6 +623,7 @@ void HandleGuildPlayerMessage(
         player->getGender(),
         JsonEscape(message),
         teamName,
+        humanAnsweredRecently ? "true" : "false",
         candidates);
 
     QueueChatterEvent(

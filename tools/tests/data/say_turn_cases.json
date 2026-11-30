@@ -1,0 +1,28 @@
+{
+  "note": "Pass 4 /say turn routing (src/LLMChatterSayTurnPolicy.h). question: one-responder routing applies; lead: the first word looked up as a Playerbot name when no nearby candidate matched (empty: none).",
+  "cases": [
+    {"text": "xiangbb how high for deadmines", "question": true, "lead": "xiangbb"},
+    {"text": "xiangbb how high for deadmines?", "question": true, "lead": "xiangbb"},
+    {"text": "Xiangbb, where is the bank", "question": true, "lead": "xiangbb"},
+    {"text": "xiangbb: whats linen going for", "question": true, "lead": "xiangbb"},
+    {"text": "@xiangbb can you summon me", "question": true, "lead": "xiangbb"},
+    {"text": "worgentest how high for the stockade?", "question": true, "lead": "worgentest"},
+    {"text": "how high for deadmines", "question": true, "lead": ""},
+    {"text": "whats linen going for?", "question": true, "lead": ""},
+    {"text": "can you summon me", "question": true, "lead": ""},
+    {"text": "is it far to goldshire", "question": true, "lead": ""},
+    {"text": "anyone know where the bank is", "question": true, "lead": ""},
+    {"text": "does anyone sell linen here", "question": true, "lead": ""},
+    {"text": "hello there", "question": false, "lead": ""},
+    {"text": "hey", "question": false, "lead": ""},
+    {"text": "nice pull earlier", "question": false, "lead": "nice"},
+    {"text": "xiangbb, nice pull", "question": false, "lead": "xiangbb"},
+    {"text": "will do", "question": false, "lead": ""},
+    {"text": "do it now", "question": false, "lead": ""},
+    {"text": "is good", "question": false, "lead": ""},
+    {"text": "lol", "question": false, "lead": ""},
+    {"text": "ab how high", "question": false, "lead": ""},
+    {"text": "thanks for the help", "question": false, "lead": ""},
+    {"text": "xi4ng how high", "question": false, "lead": ""}
+  ]
+}

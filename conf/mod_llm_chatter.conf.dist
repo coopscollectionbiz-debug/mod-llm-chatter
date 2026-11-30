@@ -763,6 +763,20 @@ LLMChatter.ZoneIntrusion.Enable = 1
 LLMChatter.GroupChatter.GreetingsPerMinute = 3
 
 #
+#   LLMChatter.GroupChatter.JoinBatchGreeters
+#       Bots that greet per join batch (several bots joining within
+#       JoinDebounceSec). The rest of the batch joins quietly, with no
+#       model call; the welcome from an existing member then shares the
+#       GreetingsPerMinute budget. Stops a raid filling up from hearing
+#       several near-identical "hi all, what's the plan" lines.
+#       Format: whole number; 0 = every bot in the batch may greet and
+#       the welcome is not budgeted (behaviour before 2.0).
+#       Default: 1
+#       [BRIDGE]
+#
+LLMChatter.GroupChatter.JoinBatchGreeters = 1
+
+#
 #   LLMChatter.GroupChatter.CalloutsPer10s
 #       Most live low-health / out-of-mana callouts per group in 10
 #       seconds. Extra events are skipped before any model call.
@@ -892,6 +906,19 @@ LLMChatter.AmbientBotGossipChance = 5
 #       Default: 1800
 #
 LLMChatter.AmbientGossipTargetCooldownSeconds = 1800
+
+#
+#   LLMChatter.General.QuestSubjectCooldownMinutes
+#       Minimum time before an ambient General opener may bring up the same
+#       quest again in the same zone's General channel. The cooldown starts
+#       when the first line is delivered; while a line about a quest is
+#       queued, no other opener may pick that quest. If every eligible quest
+#       is cooling down, the opener picks a non-quest subject instead.
+#       Player questions and follow-ups about a quest are not affected.
+#       Set to 0 to disable.
+#       Default: 60
+#
+LLMChatter.General.QuestSubjectCooldownMinutes = 60
 
 #
 #   LLMChatter.AmbientTrade.QualityWeightBonus
@@ -1045,6 +1072,19 @@ LLMChatter.Events.MinorEventChance = 20
 #   Uses the event system, Python bridge, and C++ local delivery.
 #
 ###############################################################################
+
+#
+#   LLMChatter.NPCSpeech.Enable
+#       Lets NPCs speak model-generated lines. Off by default to save
+#       model tokens: no NPC replies or scenes in /say, no NPC verbal
+#       reactions to emotes, and no boss lines (EnableBossDialogue and
+#       EmoteReactions.NPCVerbalReactionChance are ignored while this is
+#       0). Playerbots still speak in /say; a question with no eligible bot
+#       nearby goes unanswered. NPC emote mirroring (an animation, no model
+#       call) is unaffected.
+#       Default: 0
+#
+LLMChatter.NPCSpeech.Enable = 0
 
 #
 #   LLMChatter.ProximityChatter.Enable
@@ -1722,6 +1762,19 @@ LLMChatter.GroupChatter.NearbyObjectCheckInterval = 30
 LLMChatter.GroupChatter.NearbyObjectCooldown = 180
 
 #
+#   LLMChatter.GroupChatter.NearbyObjectStationaryYards
+#       While the group leader stays within this many yards
+#       of the spot of the group's last nearby object
+#       comment, no new comment is made until
+#       NearbyObjectNameCooldown (900 s) has passed. Stops
+#       a parked group from hearing the same few objects
+#       again and again; a moving group is unaffected.
+#       0 = off (every scan may comment, as before 2.0).
+#       Default: 30
+#
+LLMChatter.GroupChatter.NearbyObjectStationaryYards = 30
+
+#
 #   LLMChatter.NearbyObject.ConversationChance
 #       Chance (0-100) that a nearby object reaction
 #       becomes a multi-bot conversation instead of a
@@ -1987,10 +2040,12 @@ LLMChatter.GeneralChat.ReactionChance = 100
 #
 #   LLMChatter.GeneralChat.QuestionChance
 #       Chance (0-100) that a bot reacts when a player's
-#       General chat message ends with "?". Messages without
-#       "?" use ReactionChance instead. This simple detection
-#       gives direct questions a higher response rate, but
-#       statements and remarks also trigger at ReactionChance.
+#       General chat message ends with "?" but is not clearly a
+#       question ("deadmines is in westfall right?"). Clear
+#       questions (a wh-word or yes/no lead such as "where is",
+#       "does anyone know", "can you") are always offered to a
+#       bot; the bridge and its fact check decide whether one
+#       answers. Messages without "?" use ReactionChance.
 #       Default: 100
 #
 LLMChatter.GeneralChat.QuestionChance = 100
@@ -2438,8 +2493,10 @@ LLMChatter.GuildChatter.PlayerReplies.RecentSpeakerPenalty = 60
 #   LLMChatter.GuildChatter.PlayerReplies.FirstDelayMin
 #   LLMChatter.GuildChatter.PlayerReplies.FirstDelayMax
 #       Additional bridge-side delay range before the first
-#       reply. Later lines use the full shared reading,
-#       typing, and distraction pacing.
+#       reply, capped by the time to read the player's line
+#       and type the reply (a one-word reply waits about 3 s).
+#       Later lines use the full shared reading, typing, and
+#       distraction pacing.
 #       Defaults: 8 / 20
 #
 LLMChatter.GuildChatter.PlayerReplies.FirstDelayMin = 8
@@ -2730,6 +2787,19 @@ LLMChatter.Context.BudgetChars = 900
 #       Default: 1
 #
 LLMChatter.Knowledge.Enable = 1
+
+#
+#   LLMChatter.Knowledge.CharacterFacts
+#       Let lookups read character rows the answer needs, read-only and
+#       cached for a minute: the asking player's level, race and
+#       discovered flight points (leveling advice, route safety, "fly to
+#       X" only when they can) and the speaking bot's own level, class,
+#       zone and professions ("what level are you?"). Flight points stay
+#       out of General and /say. Also reads the active world events the
+#       worldserver mirrors into llm_chatter_active_events.
+#       Default: 1
+#
+LLMChatter.Knowledge.CharacterFacts = 1
 
 #
 #   LLMChatter.Knowledge.WorldDatabase [BRIDGE]
@@ -3698,9 +3768,26 @@ LLMChatter.Relationships.RecallChance = 20
 # requests can select one relevant entry after existing participation/pacing gates.
 LLMChatter.RSS.Enable = 0
 # Explicit category::URL entries, separated by |, maximum 8 feeds.
-# Categories: gaming, technology, sports, entertainment, science, general.
-# Example syntax only; replace example.org with verified public feeds:
-# LLMChatter.RSS.Feeds = gaming::https://news.example.org/gaming.xml|science::https://news.example.org/science.xml
+# Categories: gaming, geek, realm. Nothing else is accepted: a feed under any
+# other category (technology, sports, science, entertainment, general) is
+# ignored with a warning, and bots only hold gaming or geek news interests.
+# gaming = video games. geek = nerd culture: comics and superhero films, sci-fi
+# and fantasy film and TV, anime, tabletop RPGs, board and trading card games.
+# realm = the realm's own news (announcements, maintenance, events, patch notes):
+# any speaker may share it and every entry counts as relevant (promotional copy
+# is still refused). Bots share a story only in quiet openings, including
+# capital-city openings that would otherwise use a zero-token template.
+# Relevance: an entry needs a topic word for its category (for gaming: "video
+# game", "Nintendo", "Warcraft", ...), unless the feed is marked focused with
+# category:focused::URL. Mark a feed focused only when every entry is about
+# that category (a game-news query or a games-only outlet), so a story about a
+# named game ("The Witcher 4 ...") counts without a generic word. Leave broad
+# pages (top stories, mixed entertainment sections) unmarked.
+# For every category except realm, deal and shopping titles, routine guides and
+# walkthroughs, and ranked lists are refused. Bridge versions before this
+# option ignore a feed written with :focused.
+# Suggested public feeds (each checked 2026-11-30; review before enabling):
+# LLMChatter.RSS.Feeds = gaming:focused::https://news.google.com/rss/search?q=video+games&hl=en-US&gl=US&ceid=US:en|geek:focused::https://gizmodo.com/io9/rss|geek:focused::https://www.wargamer.com/mainrss.xml
 LLMChatter.RSS.Feeds =
 # Separate optional bridge-owned SQLite cache; no profile/relationship reset.
 # Default: tools/state/rss.sqlite3 beside the bridge. Use a persistent volume.
@@ -3726,6 +3813,20 @@ LLMChatter.RSS.ArticleDailyLimit = 2
 #       Default:     1
 #
 LLMChatter.RSS.ArticleLifetimeLimit = 1
+
+#
+#   LLMChatter.RSS.PriorityAfterMinutes
+#       Description: A fresh story from a realm:: feed (this server's own news)
+#                    that has waited this long since its first eligible quiet
+#                    opening skips the TopicChance roll at the next quiet
+#                    opening. Topic, story and lifetime limits still apply; at
+#                    most one priority story per TopicCooldownMinutes. Outside
+#                    news, including WoW stories from outside feeds, keeps its
+#                    odds.
+#                    0 = off (pure TopicChance selection).
+#       Default:     90
+#
+LLMChatter.RSS.PriorityAfterMinutes = 90
 LLMChatter.RSS.BotArticleCooldownHours = 24
 # Total added RSS system + data characters, not a per-article token budget.
 LLMChatter.RSS.ContextChars = 1100

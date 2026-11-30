@@ -56,16 +56,22 @@ def _rare_unseen_evidence(bot_guid, now, audience='party'):
                     note='you have not seen it; that does not mean it is dead or absent')
 
 
-_PUBLIC_INTENTS = {'quest_starter', 'quest_ender', 'quest_info', 'quest_eligibility', 'item_info',
-                   'item_source'}
+_PUBLIC_INTENTS = {'quest_starter', 'quest_ender', 'quest_info', 'quest_eligibility', 'item_info', 'route', 'dungeon',
+                   'zone_levels',
+                   'item_source',
+                   'dungeon_location',
+                   'self_profile',
+                   'world_event'}
 
 
-def with_public_knowledge(config, prompt, raw_message, deadline=None):
+def with_public_knowledge(config, prompt, raw_message, deadline=None, zone_id=None, asker=None, speaker_guid=None):
     """Append verified public server-data facts to an existing General prompt.
 
     General is zone-wide and public: only configured world data for linked
     quests/items may be added, never live state, party facts or anything
-    requiring the speaker's position. Returns ``(prompt, knowledge_kinds)``.
+    requiring the speaker's position. ``zone_id`` is the asker's zone, the
+    starting point for a travel question (map geography only).
+    Returns ``(prompt, knowledge_kinds)``.
     """
     from chatter_dialogue import EVIDENCE_RULES
     from chatter_evidence import render_block
@@ -77,7 +83,8 @@ def with_public_knowledge(config, prompt, raw_message, deadline=None):
     intents = [i for i in detect_intents(raw_message) if i.kind in _PUBLIC_INTENTS]
     if not intents:
         return prompt, []
-    found, _ = knowledge.lookup(intents, deadline=deadline)
+    world = {k: v for k, v in (('zone_id', zone_id), ('asker', asker), ('speaker_guid', speaker_guid)) if v}
+    found, _ = knowledge.lookup(intents, world=world or None, deadline=deadline)
     block, used = render_block([e for e in found if e.audience == 'public'], 'public',
                                budget=int(config.get('LLMChatter.Context.BudgetChars', 900)))
     if not block:
@@ -113,9 +120,19 @@ def remaining_seconds(result):
     return None if left is None else left / 1000.0
 
 
+def _command_authority():
+    """The asker's Playerbots command authority for this turn (2 master/GM, 1 allowed list, 0 none), or None."""
+    try:
+        from chatter_surfaces import current_extra
+        value = current_extra().get('command_authority')
+        return None if value is None else int(value)
+    except Exception:
+        return None
+
+
 def generate_reactive_reply(*, client, config, speaker, channel, asker, message, transcript=(),
                             audience_note='', live=None, intents=(), deadline=None, label='reactive_reply',
-                            allow_fallback=True, metadata=None):
+                            allow_fallback=True, metadata=None, world_hint=None, extra_note=''):
     """Build evidence and a reply for one admitted turn. Never raises."""
     from chatter_dialogue import (build_reply_prompt, derive_claims, fallback_reply, parse_reply,
                                   unsupported_claim)
@@ -142,7 +159,25 @@ def generate_reactive_reply(*, client, config, speaker, channel, asker, message,
         if rare_question_without_sighting(live, guid):
             evidence.append(_rare_unseen_evidence(guid, now, own_audience))
     world = world_of(live, guid)
+    # Character facts the lookups may use: the asker's own level, faction and
+    # flight points, and this bot's own character (chatter_profile).
+    world['asker'] = asker
+    world['speaker_guid'] = guid
+    world['channel'] = channel
+    # Without live state the handler still knows the speaker's map and zone:
+    # enough to name who trains a specialty in a capital, never how far or which way.
+    for key in ('map_id', 'zone_id'):
+        if world_hint and world_hint.get(key) is not None:
+            world.setdefault(key, world_hint[key])
     knowledge = engine()
+    # One grounded follow-up: "where is he?" after a quest giver, "stormwind"
+    # after "where are you starting from?" (chatter_followup; same asker and
+    # audience only, short-lived, used once).
+    from chatter_followup import remember, resolve
+    carried = resolve(channel, asker, message, intents)
+    if carried:
+        evidence += carried
+        stats['followup'] = sorted({e.kind for e in carried})
     if intents and knowledge is not None:
         found, kstats = knowledge.lookup(list(intents), world=world, deadline=deadline)
         if channel == 'general':
@@ -151,13 +186,15 @@ def generate_reactive_reply(*, client, config, speaker, channel, asker, message,
         stats.update({'lookup_ms': kstats['ms'], 'lookup_failed': kstats['failed'],
                       'cache_hits': kstats['cache_hits'],
                       'knowledge': sorted({e.kind for e in found})})
+        remember(channel, asker, found)
     profile = profile_for(speaker['name'], guid)
     prompt, used = build_reply_prompt(
         speaker=speaker, profile_line=profile_instruction(speaker['name'], guid), profile=profile,
         channel=channel, audience_note=audience_note, asker=asker, message=message,
         transcript=transcript, evidence=evidence,
         budget=int(config.get('LLMChatter.Context.BudgetChars', 900)),
-        mode=str(config.get('LLMChatter.ChatterMode', 'normal')), world=world, intents=intents)
+        mode=str(config.get('LLMChatter.ChatterMode', 'normal')), world=world, intents=intents,
+        extra_note=extra_note)
     stats['evidence'] = [e.kind for e in used]
     stats['fresh'] = all(e.is_fresh() for e in used)
 
@@ -176,6 +213,15 @@ def generate_reactive_reply(*, client, config, speaker, channel, asker, message,
         # evidence-backed lines are allowed, and only for a direct question.
         if allow_fallback and str(config.get('LLMChatter.Dialogue.FallbackEnable', '1')) == '1':
             result.message = fallback_reply(used, profile)
+            from chatter_factual import REASONS, uncertainty_line
+            if not result.message and metadata.get('rejected') in REASONS + ('ungrounded_source',):
+                # A direct factual question whose answer the game data does not
+                # support: a brief honest line instead of an invented route,
+                # source, action or state (ungrounded_source is the older source
+                # guard in check_reply). The asker's command authority (C++ ingress)
+                # decides whether a verified Playerbots command may be named.
+                result.message = uncertainty_line(guid, message, profile, reason=metadata.get('rejected', ''),
+                                                  command_authority=_command_authority())
             result.fallback = bool(result.message)
     else:
         result.message = parse_reply(response, speaker['name'])
