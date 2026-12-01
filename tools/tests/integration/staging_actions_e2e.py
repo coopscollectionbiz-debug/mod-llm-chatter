@@ -42,6 +42,7 @@ MAGE_LEVEL = 20
 MAGE_SPELLS = (5504, 5505, 587, 597)
 # Holy Light r1/r13 and Flash of Light r1/r9 for the paladin healer.
 HEALER_SPELLS = (635, 48782, 19750, 48785)
+TEST_BAG = 4500  # Traveler's Backpack (16 slots)
 FILLER = 2589  # Linen Cloth: fills free bag slots for the bags-full scenario
 SQL = TOOLS.parent / 'data' / 'sql' / 'characters' / 'updates' / '20261201_bot_action_requests.sql'
 FLAGS = {'LLMChatter.Whisper.Enable': '1', 'LLMChatter.Actions.Enable': '1'}
@@ -60,9 +61,12 @@ def prepare_characters():
     conn, cur = db()
     sql = '\n'.join(line for line in SQL.read_text(encoding='utf-8').splitlines()
                     if not line.lstrip().startswith('--'))
+    # The whole idempotent update, as the module applies it (table, channel column, event type).
     for statement in sql.split(';'):
-        if 'CREATE TABLE' in statement:
+        if statement.strip():
             cur.execute(statement)
+            if cur.with_rows:
+                cur.fetchall()
     guids = (PLAYER[0], HEALER[0], MAGE[0])
     cur.execute('UPDATE characters SET online=0 WHERE guid IN (%s, %s, %s)', guids)
     cur.execute('SELECT DISTINCT guid FROM group_member WHERE memberGuid IN (%s, %s, %s)', guids)
@@ -81,6 +85,15 @@ def prepare_characters():
                        JOIN acore_world.item_template it ON it.entry = ii.itemEntry
                        WHERE ci.guid = %s AND ((it.class = 0 AND (it.Flags & 2) <> 0) OR it.entry = %s)""",
                     (guid, FILLER))
+    # Room for every accepted trade: an equipped 16-slot bag in the first bag slot (disposable DB).
+    cur.execute('SELECT 1 FROM character_inventory WHERE guid=%s AND bag=0 AND slot=19', (PLAYER[0],))
+    if cur.fetchone() is None:
+        cur.execute('SELECT COALESCE(MAX(guid), 0) + 1 AS g FROM item_instance')
+        item_guid = cur.fetchone()['g']
+        cur.execute("""INSERT INTO item_instance (guid, itemEntry, owner_guid, count, enchantments, durability)
+                       VALUES (%s, %s, %s, 1, '', 0)""", (item_guid, TEST_BAG, PLAYER[0]))
+        cur.execute('INSERT INTO character_inventory (guid, bag, slot, item) VALUES (%s, 0, 19, %s)',
+                    (PLAYER[0], item_guid))
     cur.execute('SELECT COALESCE(MAX(id), 0) AS m FROM llm_chatter_bot_actions')
     first_action = cur.fetchone()['m']
     conn.close()
@@ -99,7 +112,7 @@ def bag_counts():
 
 def action_rows(first_action):
     conn, cur = db()
-    cur.execute('SELECT id, event_id, bot_guid, intent, supplies, status, outcome FROM llm_chatter_bot_actions '
+    cur.execute('SELECT id, event_id, bot_guid, channel, intent, supplies, status, outcome FROM llm_chatter_bot_actions '
                 'WHERE id > %s ORDER BY id', (first_action,))
     rows = cur.fetchall()
     conn.close()
@@ -130,9 +143,13 @@ def main():
     results = {}
     client = None
 
-    def whisper_from(bot, text=None):
-        return lambda l: (l['sender'] == bot[0] and l['type'] == 'whisper'
+    def whisper_from(bot, text=None, kind='whisper'):
+        return lambda l: (l['sender'] == bot[0] and l['type'] == kind
                           and (text is None or text in l['text'].casefold()))
+
+    # Where the request is spoken -> (chat type to send, target, chat type the bot answers in).
+    channels = {'whisper': (wow.CHAT_WHISPER, MAGE[1], 'whisper'), 'party': (wow.CHAT_PARTY, '', 'party'),
+                'say': (wow.CHAT_SAY, '', 'say')}
 
     def record(name, ok, **info):
         results[name] = {'pass': bool(ok), **info}
@@ -152,17 +169,18 @@ def main():
         while not client.trade.empty():
             client.trade.get_nowait()
 
-    def trade_flow(name, text, accept, expect_kinds):
+    def trade_flow(name, text, accept, expect_kinds, channel='whisper'):
+        send, target, answer = channels[channel]
         drain_all()
         before = saved_counts()
-        client.say(wow.CHAT_WHISPER, text, MAGE[1])
+        client.say(send, text, target)
         begun, seen = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_BEGIN, 60)
         if not begun:
             record(name, False, stage='no trade request', trade=seen)
             return
         client.begin_trade()
         # The notice is sent after every requested item is in the window; read the window's final state.
-        notice, _ = client.wait_chat(whisper_from(MAGE, 'opening a trade'), 30)
+        notice, _ = client.wait_chat(whisper_from(MAGE, 'opening a trade', answer), 30)
         time.sleep(1)
         seen2 = []
         while not client.trade.empty():
@@ -172,11 +190,11 @@ def main():
         if accept:
             client.accept_trade()
             done, seen3 = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_COMPLETE, 20)
-            reply, _ = client.wait_chat(whisper_from(MAGE, 'enjoy'), 15)
+            reply, _ = client.wait_chat(whisper_from(MAGE, 'enjoy', answer), 15)
         else:
             client.cancel_trade()
             done, seen3 = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_CANCELED, 10)
-            reply, _ = client.wait_chat(whisper_from(MAGE, 'canceled'), 15)
+            reply, _ = client.wait_chat(whisper_from(MAGE, 'canceled', answer), 15)
         after = saved_counts()
         gained = {entry: after.get(entry, 0) - before.get(entry, 0) for _, entry, _ in items}
         expected_delta = {entry: (count if accept else 0) for _, entry, count in items}
@@ -282,7 +300,39 @@ def main():
         record('duplicate_row_ignored', begun is not None and second is None and dup.get('outcome') == 'duplicate',
                duplicate_row=dup)
 
-        # 9. Inventory failure: with no free bag slot the mage refuses before opening a trade.
+        # 9-13. The same requests in party chat and /say: the bot that can serve them acts and
+        # answers in the channel the request was made in.
+        def heal_flow(name, channel, text):
+            send, _, answer = channels[channel]
+            time.sleep(6)
+            drain_all()
+            client.select(client.guid)
+            gm('.damage 40 pct', 2)
+            client.take_heals()
+            client.say(send, text, HEALER[1] if channel == 'whisper' else '')
+            reply, seen = client.wait_chat(whisper_from(HEALER, 'topped off', answer), 45)
+            heals = [h for h in client.take_heals() if h['caster'] == HEALER[0]]
+            record(name, reply is not None and heals and sum(h['effective'] for h in heals) > 0,
+                   reply=reply and reply['text'], heals=heals,
+                   heard=[f"{l['type']}:{l['text'][:60]}" for l in seen if l['sender'] in (HEALER[0], MAGE[0])])
+
+        heal_flow('party_heal_unaddressed', 'party', 'can you top me off?')
+        time.sleep(6)
+        trade_flow('party_water_to_group', 'anyone got water?', True, 1, channel='party')
+        time.sleep(6)
+        drain_all()
+        rows_before = len(action_rows(first_action))
+        client.say(wow.CHAT_PARTY, "I've got water, thanks")
+        trade, _ = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_BEGIN, 15)
+        record('party_statement_no_action', trade is None and len(action_rows(first_action)) == rows_before)
+        time.sleep(6)
+        trade_flow('say_named_food', f'{MAGE[1]}, can I get food?', True, 1, channel='say')
+        heal_flow('say_heal_unaddressed', 'say', 'can you top me off?')
+        rows = action_rows(first_action)
+        channels_seen = sorted({r['channel'] for r in rows})
+        record('rows_carry_channel', channels_seen == ['party', 'say', 'whisper'], channels=channels_seen)
+
+        # 14. Inventory failure: with no free bag slot the mage refuses before opening a trade.
         time.sleep(6)
         drain_all()
         gm('.save', 2.5)
@@ -290,11 +340,15 @@ def main():
         cur.execute('SELECT COUNT(*) AS n FROM character_inventory WHERE guid=%s AND bag=0 AND slot BETWEEN 23 AND 38',
                     (PLAYER[0],))
         free = 16 - cur.fetchone()['n']
-        cur.execute('SELECT COUNT(*) AS n FROM character_inventory WHERE guid=%s AND bag=0 AND slot BETWEEN 19 AND 22',
-                    (PLAYER[0],))
-        bags = cur.fetchone()['n']
+        cur.execute("""SELECT ci.item, it.ContainerSlots FROM character_inventory ci
+                       JOIN item_instance ii ON ii.guid = ci.item JOIN acore_world.item_template it ON it.entry = ii.itemEntry
+                       WHERE ci.guid=%s AND ci.bag=0 AND ci.slot BETWEEN 19 AND 22""", (PLAYER[0],))
+        for bag in cur.fetchall():
+            cur.execute('SELECT COUNT(*) AS n FROM character_inventory WHERE guid=%s AND bag=%s', (PLAYER[0], bag['item']))
+            free += int(bag['ContainerSlots']) - cur.fetchone()['n']
+        bags = 0
         conn.close()
-        for _ in range(free if not bags else 0):
+        for _ in range(free):
             gm(f'.additem {FILLER} 20', 1)  # a full stack per free slot
         client.say(wow.CHAT_WHISPER, 'Got any water?', MAGE[1])
         reply, _ = client.wait_chat(whisper_from(MAGE, 'bags are full'), 60)

@@ -7,6 +7,7 @@
  * still part of the group domain.
  */
 
+#include "LLMChatterAction.h"
 #include "LLMChatterConfig.h"
 #include "LLMChatterBG.h"
 #include "LLMChatterCommandPolicy.h"
@@ -820,6 +821,8 @@ void HandleGroupPlayerBeforeSendChatMessageImpl(
     Player* player, uint32& type, uint32& lang,
     std::string& msg)
 {
+    // Requested bot actions in /say (inert unless LLMChatter.Actions.Enable).
+    HandlePlayerSayActionRequest(player, type, lang, msg);
     HandleProximityPlayerSay(player, type, lang, msg);
 
     if (type != CHAT_MSG_PARTY

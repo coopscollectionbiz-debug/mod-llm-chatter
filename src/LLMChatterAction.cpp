@@ -14,6 +14,7 @@
 
 #include "LLMChatterActionPolicy.h"
 #include "LLMChatterConfig.h"
+#include "LLMChatterGroupInternal.h"
 #include "LLMChatterShared.h"
 #include "LLMChatterWhisper.h"
 
@@ -21,6 +22,7 @@
 #include "DatabaseEnv.h"
 #include "Event.h"
 #include "Group.h"
+#include "GroupReference.h"
 #include "Item.h"
 #include "ObjectAccessor.h"
 #include "Player.h"
@@ -33,10 +35,14 @@
 #include "SocialMgr.h"
 #include "StringFormat.h"
 #include "Timer.h"
+#include "TradeData.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
+#include "World.h"
 
+#include <algorithm>
 #include <array>
+#include <cctype>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -79,6 +85,7 @@ struct RunningAction
     uint32 botGuid = 0;
     uint32 requesterGuid = 0;
     std::string audience;
+    ActionChannel channel = ActionChannel::Whisper;
     Intent intent = Intent::None;
     Supplies supplies = Supplies::None;
     Phase phase = Phase::Heal;
@@ -88,6 +95,7 @@ struct RunningAction
     uint32 phaseMs = 0;
     uint32 casts = 0;
     bool timedOut = false;
+    uint32 requesterAcceptedMs = 0;
     std::vector<SupplyLine> lines;
 };
 
@@ -112,6 +120,27 @@ void PersistStatus(uint32 id, char const* status, char const* outcome)
         status, outcome, id);
 }
 
+// The request stays bound to where it was made: the exact whisper pair, the
+// party (same process epoch and group) or the /say pair, all minted by C++.
+bool AudienceHolds(RunningAction const& action, Player* requester, Player* bot)
+{
+    switch (action.channel)
+    {
+        case ActionChannel::Whisper:
+            return WhisperReactiveAudience(requester, bot) == action.audience;
+        case ActionChannel::Party:
+        {
+            Group* group = bot->GetGroup();
+            return group && action.audience.rfind(Acore::StringFormat("party:{}:{}:", ReactiveProcessEpochId(),
+                group->GetGUID().GetCounter()), 0) == 0;
+        }
+        case ActionChannel::Say:
+            return action.audience == Acore::StringFormat("say:{}:{}:{}", ReactiveProcessEpochId(),
+                requester->GetGUID().GetCounter(), bot->GetGUID().GetCounter());
+    }
+    return false;
+}
+
 void Reply(RunningAction const& action, Outcome outcome)
 {
     char const* text = OutcomeReply(outcome, action.supplies);
@@ -121,13 +150,28 @@ void Reply(RunningAction const& action, Outcome outcome)
     Player* requester = FindByLow(action.requesterGuid);
     if (!bot || !requester || !bot->IsInWorld() || !requester->IsInWorld())
         return;
-    // Same pair binding and ignore check as whisper delivery.
-    if (WhisperReactiveAudience(requester, bot) != action.audience)
+    // Same binding and ignore check as reactive delivery.
+    if (!AudienceHolds(action, requester, bot))
         return;
     if (PlayerSocial* social = requester->GetSocial(); social && social->HasIgnore(bot->GetGUID()))
         return;
-    bot->Whisper(text, LANG_UNIVERSAL, requester);
-    StoreReactiveChat(action.audience, bot, true, text);
+    switch (action.channel)
+    {
+        case ActionChannel::Whisper:
+            bot->Whisper(text, LANG_UNIVERSAL, requester);
+            StoreReactiveChat(action.audience, bot, true, text);
+            break;
+        case ActionChannel::Party:
+            if (Group* group = bot->GetGroup())
+            {
+                SendPartyMessageInstant(bot, group, text, "");
+                StoreReactiveChat(action.audience, bot, true, text);
+            }
+            break;
+        case ActionChannel::Say:
+            bot->Say(text, LANG_UNIVERSAL);
+            break;
+    }
 }
 
 void CancelOpenTrade(RunningAction const& action)
@@ -150,7 +194,9 @@ bool Finish(RunningAction& action, Outcome outcome)
         CancelOpenTrade(action);
     PersistStatus(action.id, IsSuccess(outcome) ? "completed" : "failed", OutcomeId(outcome));
     Reply(action, outcome);
-    LOG_DEBUG("module", "[LLMChatter] action {} bot={} requester={} -> {}", action.id, action.botGuid,
+    LOG_INFO("module", "[LLMChatter] bot action {} {} {} bot={} requester={} -> {}", action.id,
+        action.channel == ActionChannel::Party ? "party" : action.channel == ActionChannel::Say ? "say" : "whisper",
+        action.intent == Intent::HealRequester ? "heal_requester" : "provide_supplies", action.botGuid,
         action.requesterGuid, OutcomeId(outcome));
     _registry.Release(action.botGuid, action.id);
     return true;
@@ -165,7 +211,7 @@ std::optional<Outcome> ValidatePair(RunningAction const& action, Player*& bot, P
         return Outcome::BotUnavailable;
     if (!requester || !requester->IsInWorld() || IsPlayerBot(requester))
         return Outcome::RequesterGone;
-    if (WhisperReactiveAudience(requester, bot) != action.audience)
+    if (!AudienceHolds(action, requester, bot))
         return Outcome::RequesterGone;
     if (PlayerSocial* social = requester->GetSocial(); social && social->HasIgnore(bot->GetGUID()))
         return Outcome::RequesterGone;
@@ -398,10 +444,47 @@ bool StepAwaitTrade(RunningAction& action, Player* bot, Player* requester)
     {
         // The requester accepts or cancels; Playerbots' TradeStatusAction
         // accepts on the bot's side after the requester does.
-        if (getMSTimeDiff(action.phaseMs, getMSTime()) > sLLMChatterConfig->_actionsTradeTimeoutSeconds * 1000)
+        uint32 const now = getMSTime();
+        if (getMSTimeDiff(action.phaseMs, now) > sLLMChatterConfig->_actionsTradeTimeoutSeconds * 1000)
         {
             action.timedOut = true;
             CancelOpenTrade(action);
+            return false;
+        }
+        TradeData* mine = bot->GetTradeData();
+        TradeData* theirs = requester->GetTradeData();
+        if (!mine || !theirs)
+            return false;
+        if (!theirs->IsAccepted())
+        {
+            action.requesterAcceptedMs = 0;
+            return false;
+        }
+        if (!action.requesterAcceptedMs)
+            action.requesterAcceptedMs = now;
+
+        AcceptState accept;
+        accept.requesterAccepted = true;
+        accept.botAccepted = mine->IsAccepted();
+        accept.msSinceRequesterAccepted = getMSTimeDiff(action.requesterAcceptedMs, now);
+        accept.requesterSideEmpty = theirs->GetMoney() == 0;
+        accept.offerExact = mine->GetMoney() == 0;
+        for (uint8 slot = 0; slot < TRADE_SLOT_TRADED_COUNT; ++slot)
+        {
+            if (theirs->GetItem(TradeSlots(slot)))
+                accept.requesterSideEmpty = false;
+            Item* offered = mine->GetItem(TradeSlots(slot));
+            SupplyLine const* line = slot < action.lines.size() ? &action.lines[slot] : nullptr;
+            if (line ? (!offered || offered->GetGUID() != line->itemGuid || offered->GetCount() != line->trade.offered)
+                     : offered != nullptr)
+                accept.offerExact = false;
+        }
+        if (ShouldAcceptForBot(accept))
+        {
+            LOG_INFO("module", "[LLMChatter] bot action {}: requester accepted, accepting the bot side", action.id);
+            WorldPacket packet(CMSG_ACCEPT_TRADE, 4);
+            packet << uint32(0);
+            bot->GetSession()->HandleAcceptTradeOpcode(packet);
         }
         return false;
     }
@@ -436,13 +519,15 @@ bool Step(RunningAction& action)
     return true;
 }
 
-void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience, Intent intent, Supplies supplies)
+void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience, ActionChannel channel, Intent intent,
+    Supplies supplies)
 {
     RunningAction action;
     action.id = id;
     action.botGuid = botGuid;
     action.requesterGuid = requesterGuid;
     action.audience = std::move(audience);
+    action.channel = channel;
     action.intent = intent;
     action.supplies = supplies;
     action.startedMs = action.progressMs = action.phaseMs = getMSTime();
@@ -517,6 +602,7 @@ void PollRequests()
     {
         // Running rows from a previous process lost their game-side state.
         _startupSwept = true;
+        LOG_INFO("module", "[LLMChatter] bot actions on: polling every {} ms", sLLMChatterConfig->_actionsPollMs);
         CharacterDatabase.Execute(
             "UPDATE llm_chatter_bot_actions SET status='failed', outcome='server_restart', finished_at=NOW(6) "
             "WHERE status='running'");
@@ -527,7 +613,7 @@ void PollRequests()
 
     _fetchInFlight = true;
     std::string const sql = Acore::StringFormat(
-        "SELECT id, bot_guid, requester_guid, audience, intent, supplies FROM llm_chatter_bot_actions "
+        "SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel FROM llm_chatter_bot_actions "
         "WHERE status='pending' AND expires_at > NOW(6) ORDER BY id LIMIT {}", ACTION_FETCH_LIMIT);
     Processor().AddCallback(CharacterDatabase.AsyncQuery(sql).WithCallback([](QueryResult result)
     {
@@ -535,16 +621,102 @@ void PollRequests()
         if (!result || IsLLMChatterAsyncShutdown() || !sLLMChatterConfig || !sLLMChatterConfig->IsEnabled()
             || !sLLMChatterConfig->_actionsEnable)
             return;
+        LOG_INFO("module", "[LLMChatter] bot actions fetched {} pending request(s)", result->GetRowCount());
         do
         {
             Field* f = result->Fetch();
             Start(f[0].Get<uint32>(), f[1].Get<uint32>(), f[2].Get<uint32>(), f[3].Get<std::string>(),
-                ParseIntent(f[4].Get<std::string>()), ParseSupplies(f[5].Get<std::string>()));
+                ParseChannel(f[6].Get<std::string>()), ParseIntent(f[4].Get<std::string>()),
+                ParseSupplies(f[5].Get<std::string>()));
         } while (result->NextRow());
         _registry.TrimSeen(4096);
     }));
 }
 } // namespace
+
+namespace
+{
+std::unordered_map<uint32, uint32> _sayCooldownMs; // requester low guid -> last queued /say candidate
+
+// Cheap pre-filter only: the bridge's lexical gate and classifier decide.
+bool HasActionWords(std::string const& lower)
+{
+    static char const* const words[] = { "heal", "top", "patch", "hp", "health", "food", "water", "drink",
+        "eat", "bread", "conjure", "refresh", "muffin", "biscuit" };
+    return std::any_of(std::begin(words), std::end(words),
+        [&lower](char const* word) { return lower.find(word) != std::string::npos; });
+}
+} // namespace
+
+void HandlePlayerSayActionRequest(Player* player, uint32 type, uint32 language, std::string const& message)
+{
+    if (!sLLMChatterConfig || !sLLMChatterConfig->IsEnabled() || !sLLMChatterConfig->_actionsEnable)
+        return;
+    if (type != CHAT_MSG_SAY || language == LANG_ADDON || !player || IsPlayerBot(player) || !player->IsInWorld())
+        return;
+    Group* group = player->GetGroup();
+    if (!group)
+        return;
+
+    size_t const first = message.find_first_not_of(" \t\r\n");
+    if (first == std::string::npos)
+        return;
+    std::string text = message.substr(first, message.find_last_not_of(" \t\r\n") - first + 1);
+    // Playerbots owns every command and selector, exactly as on the whisper path.
+    if (text[0] == '@' || text[0] == '.' || text[0] == '#' || IsLikelyPlayerbotControlCommand(text)
+        || sLLMChatterConfig->IsPlayerChatPrefixIgnored(text))
+        return;
+    std::string lower = text;
+    std::transform(lower.begin(), lower.end(), lower.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (!HasActionWords(lower))
+        return;
+    text = NormalizeChatTextForDb(text, sLLMChatterConfig->_maxMessageLength);
+    if (text.empty())
+        return;
+
+    float const range = sWorld->getFloatConfig(CONFIG_LISTEN_RANGE_SAY);
+    std::vector<std::pair<float, Player*>> bots;
+    for (GroupReference* ref = group->GetFirstMember(); ref; ref = ref->next())
+    {
+        Player* member = ref->GetSource();
+        if (!member || member == player || !IsPlayerBot(member) || !member->IsInWorld() || !member->IsAlive()
+            || member->GetMapId() != player->GetMapId() || member->GetTeamId() != player->GetTeamId()
+            || !member->IsWithinDistInMap(player, range))
+            continue;
+        bots.emplace_back(member->GetDistance(player), member);
+    }
+    if (bots.empty())
+        return;
+    std::sort(bots.begin(), bots.end(), [](auto const& a, auto const& b) { return a.first < b.first; });
+
+    uint32 const now = getMSTime();
+    uint32 const requesterLow = player->GetGUID().GetCounter();
+    if (auto it = _sayCooldownMs.find(requesterLow);
+        it != _sayCooldownMs.end() && getMSTimeDiff(it->second, now) < sLLMChatterConfig->_whisperCooldownSeconds * 1000)
+        return;
+    _sayCooldownMs[requesterLow] = now;
+    if (_sayCooldownMs.size() > 4096)
+        _sayCooldownMs.clear();
+
+    std::string list;
+    for (auto const& [distance, bot] : bots)
+    {
+        if (!list.empty())
+            list += ",";
+        list += Acore::StringFormat("{{\"bot_guid\":{},\"bot_name\":\"{}\",\"class\":{},\"healer\":{}}}",
+            bot->GetGUID().GetCounter(), JsonEscape(bot->GetName()), uint32(bot->getClass()),
+            PlayerbotAI::IsHeal(bot) ? "true" : "false");
+    }
+    std::string const extra = Acore::StringFormat(
+        "{{\"reactive_audience\":\"say:{}:{}\",\"reactive_turn\":\"{}\",\"player_name\":\"{}\","
+        "\"player_message\":\"{}\",\"bots\":[{}]}}",
+        ReactiveProcessEpochId(), requesterLow, NewReactiveTurn(), JsonEscape(player->GetName()), JsonEscape(text),
+        list);
+    QueueChatterEvent("bot_action_say", "player", player->GetZoneId(), player->GetMapId(),
+        GetChatterEventPriority("bot_action_say"), "", requesterLow, player->GetName(), 0, "", 0,
+        EscapeString(extra), 0, sLLMChatterConfig->_whisperExpirySeconds, false);
+}
 
 void AbortChatterActions(char const* reason)
 {

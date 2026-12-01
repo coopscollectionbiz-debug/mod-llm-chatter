@@ -55,7 +55,7 @@ def test_every_label_has_an_explicit_surface():
 
 def test_every_registered_event_type_has_a_surface():
     from chatter_event_registry import EVENT_REGISTRY
-    system_events = {'bot_backstory_regen', 'bot_tone_regen'}
+    system_events = {'bot_backstory_regen', 'bot_tone_regen', 'bot_action_say'}
     missing = sorted(e for e in EVENT_REGISTRY
                      if surfaces.surface_for('', e).name == 'system' and e not in system_events)
     assert not missing, missing

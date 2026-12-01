@@ -46,9 +46,9 @@ class FixtureHandler(BaseHTTPRequestHandler):
                                            "code": "unsupported_parameter"}})
             return
         text = " ".join(str(message.get("content", "")) for message in request["messages"]).casefold()
-        if "you classify one private whisper" in text:
-            # Bot-action intent classifier: a deterministic stand-in keyed on the quoted whisper.
-            whisper = text.rsplit("whisper:", 1)[-1]
+        if "you classify one chat line" in text:
+            # Bot-action intent classifier: a deterministic stand-in keyed on the quoted line.
+            whisper = text.rsplit("line:", 1)[-1]
             food = any(w in whisper for w in ("food", "bread", "eat"))
             water = any(w in whisper for w in ("water", "drink"))
             if any(w in whisper for w in ("top me off", "heal me")):

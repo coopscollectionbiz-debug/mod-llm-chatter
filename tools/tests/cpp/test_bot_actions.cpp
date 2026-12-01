@@ -155,6 +155,33 @@ static void TradeEnd()
     CHECK(IsSuccess(Outcome::Delivered) && !IsSuccess(Outcome::TradeCanceled));
 }
 
+static void BotSideAccept()
+{
+    AcceptState s;
+    s.requesterAccepted = true;
+    s.offerExact = true;
+    s.requesterSideEmpty = true;
+    s.msSinceRequesterAccepted = 2000;
+    CHECK(ShouldAcceptForBot(s));
+    // Never before the requester accepts, never twice, never inside the grace window.
+    AcceptState t = s;
+    t.requesterAccepted = false;
+    CHECK(!ShouldAcceptForBot(t));
+    t = s;
+    t.botAccepted = true;
+    CHECK(!ShouldAcceptForBot(t));
+    t = s;
+    t.msSinceRequesterAccepted = 500;
+    CHECK(!ShouldAcceptForBot(t));
+    // Only a pure gift of exactly the offered stacks.
+    t = s;
+    t.offerExact = false;
+    CHECK(!ShouldAcceptForBot(t));
+    t = s;
+    t.requesterSideEmpty = false;
+    CHECK(!ShouldAcceptForBot(t));
+}
+
 static void DuplicateDelivery()
 {
     Registry r;
@@ -191,6 +218,7 @@ int main()
     UnsupportedBot();
     HealLoop();
     TradeEnd();
+    BotSideAccept();
     DuplicateDelivery();
     if (failures)
     {

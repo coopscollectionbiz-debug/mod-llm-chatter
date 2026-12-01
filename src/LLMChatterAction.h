@@ -13,9 +13,18 @@
 
 #include "Define.h"
 
+#include <string>
+
+class Player;
+
 // World thread only (WorldScript::OnUpdate). Polls new requests and advances
 // running ones.
 void UpdateChatterActions();
+
+// /say from a real player in a group: queues a bot_action_say candidate for
+// the bridge when the line has action words and a grouped bot is in /say
+// range. Never consumes the message; proximity chatter still sees it.
+void HandlePlayerSayActionRequest(Player* player, uint32 type, uint32 language, std::string const& message);
 
 // Abandons running actions (cancels any trade this executor opened).
 void AbortChatterActions(char const* reason);

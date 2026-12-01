@@ -129,7 +129,7 @@ def test_stored_row_holds_only_typed_fields():
                                   action=actions.ActionIntent('provide_supplies', 'water', 'model'), config={})
     sql, params = cursor.execute.call_args.args
     assert stored and 'INSERT IGNORE INTO llm_chatter_bot_actions' in sql
-    assert params == (300, 11, 21, b'whisper:1:11:21', 'provide_supplies', 'water', 15)
+    assert params == (300, 11, 21, b'whisper:1:11:21', 'whisper', 'provide_supplies', 'water', 15)
     cursor.rowcount = 0  # the same whisper event again
     assert not actions.queue_action(db, event_id=300, requester_guid=11, bot_guid=21, audience='whisper:1:11:21',
                                     action=actions.ActionIntent('provide_supplies', 'water'), config={})
@@ -246,7 +246,7 @@ def test_every_step_revalidates_the_pair_before_touching_the_bot():
     dispatch = step.index('switch (action.phase)')
     assert validate < owner < dispatch
     pair = _function(_executor(), 'std::optional<Outcome> ValidatePair(')
-    for check in ('IsPlayerBot(bot)', 'IsPlayerBot(requester)', 'WhisperReactiveAudience(requester, bot)',
+    for check in ('IsPlayerBot(bot)', 'IsPlayerBot(requester)', 'AudienceHolds(action, requester, bot)',
                   'HasIgnore', 'GetTeamId', 'IsMember(requester->GetGUID())'):
         assert check in pair, check
 
@@ -262,7 +262,10 @@ def test_start_rechecks_eligibility_and_trading_rules_before_any_effect():
 def test_trusted_code_owns_spells_items_and_trades():
     text = _executor()
     # The row's columns are the only request data read from the database.
-    assert 'SELECT id, bot_guid, requester_guid, audience, intent, supplies FROM llm_chatter_bot_actions' in text
+    assert 'SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel FROM llm_chatter_bot_actions' in text
+    holds = _function(text, 'bool AudienceHolds(')
+    for binding in ('WhisperReactiveAudience(requester, bot)', 'ReactiveProcessEpochId()', 'group->GetGUID()'):
+        assert binding in holds, binding
     # Heals go through Playerbots by name (highest known rank), checked first.
     heal = _function(text, 'bool StepHeal(')
     assert heal.index('CanCastSpell(spell, requester)') < heal.index('CastSpell(spell, requester)')
@@ -273,7 +276,13 @@ def test_trusted_code_owns_spells_items_and_trades():
     assert 'CONJURE_ATTEMPTS_PER_ITEM' in gather
     # Trade through the core handlers; the bot never accepts on the player's behalf.
     assert 'HandleInitiateTradeOpcode' in text and 'HandleSetTradeItemOpcode' in text
-    assert 'HandleAcceptTradeOpcode' not in text
+    # The bot side is accepted only after the requester accepted, through the guarded decision,
+    # and only while awaiting the requester's answer.
+    assert text.count('HandleAcceptTradeOpcode') == 1
+    await_trade = _function(text, 'bool StepAwaitTrade(')
+    assert 'HandleAcceptTradeOpcode' in await_trade
+    assert (await_trade.index('theirs->IsAccepted()') < await_trade.index('ShouldAcceptForBot(accept)')
+            < await_trade.index('HandleAcceptTradeOpcode'))
     assert 'ClassifyTradeEnd(' in _function(text, 'bool StepAwaitTrade(')
 
 
@@ -295,3 +304,142 @@ def test_executor_is_wired_and_defaults_off():
     assert re.search(r'^LLMChatter\.Actions\.Enable = 0$', dist, re.M)
     sql = (ROOT / 'data' / 'sql' / 'characters' / 'updates' / '20261201_bot_action_requests.sql').read_text()
     assert 'UNIQUE KEY `idx_action_event` (`event_id`)' in sql
+
+
+# ---------------------------------------------------------------------------
+# Party chat and /say
+# ---------------------------------------------------------------------------
+
+BOTS = [dict(bot_guid=20, bot_name='Flint', **{'class': 1}, healer=False),
+        dict(bot_guid=21, bot_name='Ash', **{'class': 5}, healer=True),
+        dict(bot_guid=22, bot_name='Vex', **{'class': 8}, healer=False)]
+
+
+def test_addressing_by_name_anywhere_in_the_line():
+    assert actions.address_of('Ash, can you top me off?', ['Ash', 'Vex']) == ('can you top me off?', 'Ash')
+    assert actions.address_of('@vex got any water?', ['Ash', 'Vex']) == ('got any water?', 'Vex')
+    assert actions.address_of('can you top me off Ash?', ['Ash'])[1] == 'Ash'
+    assert actions.address_of('can you top me off?', ['Ash'])[1] is None
+    # Partial words never address a bot.
+    assert actions.address_of('ashes everywhere, heal pls', ['Ash'])[1] is None
+
+
+def test_unaddressed_requests_go_to_the_bot_that_can_serve_them():
+    heal = actions.ActionIntent('heal_requester')
+    water = actions.ActionIntent('provide_supplies', 'water')
+    assert actions.choose_bot(heal, BOTS)['bot_name'] == 'Ash'
+    assert actions.choose_bot(water, BOTS)['bot_name'] == 'Vex'
+    # Healer role missing (strategy set after join): fall back to a healing class.
+    no_role = [dict(b, healer=False) for b in BOTS]
+    assert actions.choose_bot(heal, no_role)['bot_name'] == 'Ash'
+    # Nobody able: no action, the line stays conversation.
+    assert actions.choose_bot(water, BOTS[:2]) is None
+    assert actions.choose_bot(heal, [BOTS[0], BOTS[2]]) is None
+    # Addressed: that bot, even if it cannot (the worldserver answers truthfully).
+    assert actions.choose_bot(heal, BOTS, 'Flint')['bot_name'] == 'Flint'
+
+
+def group_action(message, *, channel='party', model_reply=HEAL, other_names=(), admitted=True, bots=BOTS):
+    db = MagicMock()
+    event = {'id': 400, 'subject_guid': 11, 'created_at': 'ts'}
+    reserve = MagicMock(return_value=nullcontext(admitted))
+    with ExitStack() as stack:
+        stack.enter_context(patch('chatter_llm.quick_llm_analyze', return_value=model_reply))
+        queue = stack.enter_context(patch.object(actions, 'queue_action', return_value=True))
+        admit = stack.enter_context(patch.object(actions, 'admit_turn', return_value=admitted))
+        suppress = stack.enter_context(patch.object(actions, 'suppress_say_replies'))
+        stack.enter_context(patch('chatter_group_state._mark_event'))
+        result = actions.try_group_action(
+            db, object(), {'LLMChatter.Actions.Enable': '1', 'LLMChatter.Whisper.Enable': '1'}, event=event,
+            channel=channel, message=message, bots=bots, other_names=other_names,
+            audience='party:1:7:3:0:0:11,20,21,22,' if channel == 'party' else 'say:1:11', turn='1:400',
+            reserve=reserve if channel == 'party' else None)
+    return result, queue, reserve, admit, suppress
+
+
+def test_party_request_queues_for_the_right_bot_through_party_admission():
+    result, queue, reserve, _, suppress = group_action('can you top me off?')
+    assert result is True
+    kwargs = queue.call_args.kwargs
+    assert (kwargs['channel'], kwargs['bot_guid'], kwargs['requester_guid']) == ('party', 21, 11)
+    assert kwargs['audience'] == 'party:1:7:3:0:0:11,20,21,22,'
+    reserve.assert_called_once_with(21)
+    suppress.assert_not_called()
+
+
+def test_party_supplies_request_goes_to_the_mage_and_named_bot_wins():
+    assert group_action('got any water?', model_reply=supplies('water'))[1].call_args.kwargs['bot_guid'] == 22
+    result, queue, *_ = group_action('Flint, can you top me off?')
+    assert queue.call_args.kwargs['bot_guid'] == 20
+
+
+def test_party_non_requests_and_lines_for_other_players_fall_through():
+    assert group_action("I've got water, thanks", model_reply=supplies('water'))[0] is None
+    assert group_action('Nell, can you top me off?', other_names=('Nell',))[0] is None
+    # No mage in the group: nobody is volunteered.
+    assert group_action('got any water?', model_reply=supplies('water'), bots=BOTS[:2])[0] is None
+
+
+def test_party_turn_already_taken_does_not_queue():
+    result, queue, *_ = group_action('can you top me off?', admitted=False)
+    assert result is False
+    queue.assert_not_called()
+
+
+def test_say_request_binds_the_chosen_bot_and_silences_proximity_reply():
+    result, queue, _, admit, suppress = group_action('can you top me off?', channel='say')
+    assert result is True
+    kwargs = queue.call_args.kwargs
+    assert kwargs['channel'] == 'say' and kwargs['audience'] == 'say:1:11:21'
+    admit.assert_called_once()
+    suppress.assert_called_once_with(admit.call_args.args[0], 11, 'ts')
+
+
+def say_event(audience='say:1:11', subject=11, message='can you top me off?', bots=BOTS):
+    return {'id': 401, 'subject_guid': subject, 'created_at': 'ts', 'extra_data': json.dumps({
+        'reactive_audience': audience, 'reactive_turn': '1:401', 'player_name': 'Nell',
+        'player_message': message, 'bots': bots})}
+
+
+def test_say_event_rejects_forged_or_disabled_input():
+    config = {'LLMChatter.Actions.Enable': '1', 'LLMChatter.Whisper.Enable': '1'}
+    with patch('chatter_group_state._mark_event') as mark, patch.object(actions, 'try_group_action') as act:
+        assert not actions.process_bot_action_say_event(MagicMock(), object(), config, say_event(subject=99))
+        assert not actions.process_bot_action_say_event(MagicMock(), object(), config, say_event(audience='x'))
+        assert not actions.process_bot_action_say_event(MagicMock(), object(), {}, say_event())
+        assert not actions.process_bot_action_say_event(MagicMock(), object(), config, say_event(message='follow'))
+        act.assert_not_called()
+        assert all(call.args[2] == 'skipped' for call in mark.call_args_list)
+
+
+def test_say_event_routes_to_group_action():
+    config = {'LLMChatter.Actions.Enable': '1', 'LLMChatter.Whisper.Enable': '1'}
+    with patch('chatter_group_state._mark_event'), patch.object(actions, 'try_group_action',
+                                                                return_value=True) as act:
+        assert actions.process_bot_action_say_event(MagicMock(), object(), config, say_event())
+    assert act.call_args.kwargs['channel'] == 'say' and act.call_args.kwargs['audience'] == 'say:1:11'
+
+
+def test_party_actions_run_before_the_social_decision():
+    group_src = (TESTS.parent / 'chatter_group.py').read_text(encoding='utf-8')
+    handler = group_src[group_src.index('def process_group_player_msg_event('):]
+    assert handler.index('try_group_action(') < handler.index('_decide_party_turn(')
+    assert handler.index("_is_playerbot_command(raw_player_message") < handler.index('try_group_action(')
+
+
+def test_say_hook_filters_before_queueing():
+    hook = _function(_executor(), 'void HandlePlayerSayActionRequest(')
+    queue = hook.index('QueueChatterEvent(')
+    for guard in ('_actionsEnable', 'CHAT_MSG_SAY', 'LANG_ADDON', 'IsPlayerBot(player)', 'GetGroup()',
+                  'IsLikelyPlayerbotControlCommand(text)', 'HasActionWords(', 'CONFIG_LISTEN_RANGE_SAY',
+                  'IsPlayerBot(member)', 'GetTeamId()', '_whisperCooldownSeconds'):
+        assert hook.index(guard) < queue, guard
+    combat = (SRC / 'LLMChatterGroupCombat.cpp').read_text(encoding='utf-8')
+    assert 'HandlePlayerSayActionRequest(player, type, lang, msg);' in combat
+
+
+def test_replies_go_back_where_the_request_was_made():
+    reply = _function(_executor(), 'void Reply(RunningAction const& action')
+    for send in ('bot->Whisper(', 'SendPartyMessageInstant(', 'bot->Say('):
+        assert send in reply, send
+    assert reply.index('AudienceHolds(') < reply.index('bot->Whisper(')

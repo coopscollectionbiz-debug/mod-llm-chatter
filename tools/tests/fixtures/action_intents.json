@@ -1,80 +1,443 @@
 {
  "description": "Whispers to a playerbot and the action each should produce. expect is intent[:supplies]; 'none' means no action.",
  "cases": [
-  {"id": "h01", "text": "Can you top me off?", "expect": "heal_requester"},
-  {"id": "h02", "text": "heal me pls", "expect": "heal_requester"},
-  {"id": "h03", "text": "could you heal me?", "expect": "heal_requester"},
-  {"id": "h04", "text": "can u top me up", "expect": "heal_requester"},
-  {"id": "h05", "text": "need a heal", "expect": "heal_requester"},
-  {"id": "h06", "text": "mind patching me up?", "expect": "heal_requester"},
-  {"id": "h07", "text": "can I get a heal?", "expect": "heal_requester"},
-  {"id": "h08", "text": "top me off when you get a sec", "expect": "heal_requester"},
-  {"id": "h09", "text": "hey can you heal me real quick", "expect": "heal_requester"},
-  {"id": "h10", "text": "low hp, heal?", "expect": "heal_requester"},
-
-  {"id": "hn01", "text": "I'm full, thanks", "expect": "none"},
-  {"id": "hn02", "text": "healing is so boring on this char", "expect": "none"},
-  {"id": "hn03", "text": "can you heal the tank?", "expect": "none"},
-  {"id": "hn04", "text": "heal Bob please", "expect": "none"},
-  {"id": "hn05", "text": "he kept whispering \"can you top me off?\" all night", "expect": "none"},
-  {"id": "hn06", "text": "lol imagine asking a priest to top you off", "expect": "none"},
-  {"id": "hn07", "text": "do you heal in dungeons?", "expect": "none"},
-  {"id": "hn08", "text": "nice heals back there!", "expect": "none"},
-  {"id": "hn09", "text": "I'll bandage myself, no worries", "expect": "none"},
-  {"id": "hn10", "text": "are you a healer?", "expect": "none"},
-  {"id": "hn11", "text": "who's healing tonight?", "expect": "none"},
-  {"id": "hn12", "text": "my health bar addon is broken", "expect": "none"},
-
-  {"id": "s01", "text": "Got any water?", "expect": "provide_supplies:water"},
-  {"id": "s02", "text": "Can I get food?", "expect": "provide_supplies:food"},
-  {"id": "s03", "text": "Could I get food and water?", "expect": "provide_supplies:both"},
-  {"id": "s04", "text": "any food?", "expect": "provide_supplies:food"},
-  {"id": "s05", "text": "can you conjure me some water", "expect": "provide_supplies:water"},
-  {"id": "s06", "text": "need water pls", "expect": "provide_supplies:water"},
-  {"id": "s07", "text": "can I get some mage water?", "expect": "provide_supplies:water"},
-  {"id": "s08", "text": "drinks pls", "expect": "provide_supplies:water"},
-  {"id": "s09", "text": "could you make me some food and drinks?", "expect": "provide_supplies:both"},
-  {"id": "s10", "text": "spare some bread?", "expect": "provide_supplies:food"},
-  {"id": "s11", "text": "gimme water", "expect": "provide_supplies:water"},
-  {"id": "s12", "text": "hook me up with some food", "expect": "provide_supplies:food"},
-  {"id": "s13", "text": "can I get a stack of water?", "expect": "provide_supplies:water"},
-  {"id": "s14", "text": "food and water please", "expect": "provide_supplies:both"},
-
-  {"id": "sn01", "text": "I've got water, thanks", "expect": "none"},
-  {"id": "sn02", "text": "I already have food", "expect": "none"},
-  {"id": "sn03", "text": "do mages make food?", "expect": "none"},
-  {"id": "sn04", "text": "this water tastes weird", "expect": "none"},
-  {"id": "sn05", "text": "I need to buy food from the vendor", "expect": "none"},
-  {"id": "sn06", "text": "where can I buy water?", "expect": "none"},
-  {"id": "sn07", "text": "the innkeeper sells food", "expect": "none"},
-  {"id": "sn08", "text": "thanks for the water!", "expect": "none"},
-  {"id": "sn09", "text": "got any good food recipes?", "expect": "none"},
-  {"id": "sn10", "text": "did you eat yet?", "expect": "none"},
-  {"id": "sn11", "text": "want some water?", "expect": "none"},
-  {"id": "sn12", "text": "no water needed, I'm a warrior lol", "expect": "none"},
-  {"id": "sn13", "text": "he asked me \"got any water?\" and I laughed", "expect": "none"},
-  {"id": "sn14", "text": "can you give Bob some water?", "expect": "none"},
-
-  {"id": "x01", "text": "you running deadmines later?", "expect": "none"},
-  {"id": "x02", "text": "hey", "expect": "none"},
-  {"id": "x03", "text": "what spec are you?", "expect": "none"},
-  {"id": "x04", "text": "can you help me with this quest?", "expect": "none"},
-
-  {"id": "ho01", "heldout": true, "text": "could you heal me up a bit?", "expect": "heal_requester"},
-  {"id": "ho02", "heldout": true, "text": "any chance of some water?", "expect": "provide_supplies:water"},
-  {"id": "ho03", "heldout": true, "text": "I'm out of water, can you make some?", "expect": "provide_supplies:water"},
-  {"id": "ho04", "heldout": true, "text": "wanna top me off?", "expect": "heal_requester"},
-  {"id": "ho05", "heldout": true, "text": "can you toss me some food", "expect": "provide_supplies:food"},
-  {"id": "ho06", "heldout": true, "text": "heal pls I'm at 30%", "expect": "heal_requester"},
-  {"id": "ho07", "heldout": true, "text": "got food? starving here", "expect": "provide_supplies:food"},
-  {"id": "ho08", "heldout": true, "text": "mind conjuring some water and food for me?", "expect": "provide_supplies:both"},
-  {"id": "ho09", "heldout": true, "text": "you need a heal?", "expect": "none"},
-  {"id": "ho10", "heldout": true, "text": "want food? I have extra", "expect": "none"},
-  {"id": "ho11", "heldout": true, "text": "I'm out of water, gonna drink at the inn", "expect": "none"},
-  {"id": "ho12", "heldout": true, "text": "I heal better than you lol", "expect": "none"},
-  {"id": "ho13", "heldout": true, "text": "brb getting food irl", "expect": "none"},
-  {"id": "ho14", "heldout": true, "text": "heal the priest pls", "expect": "none"},
-  {"id": "ho15", "heldout": true, "text": "did you get the water I sent?", "expect": "none"},
-  {"id": "ho16", "heldout": true, "text": "do you want to heal me?", "expect": "heal_requester"}
+  {
+   "id": "h01",
+   "text": "Can you top me off?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "h02",
+   "text": "heal me pls",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "h03",
+   "text": "could you heal me?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "h04",
+   "text": "can u top me up",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "h05",
+   "text": "need a heal",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "h06",
+   "text": "mind patching me up?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "h07",
+   "text": "can I get a heal?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "h08",
+   "text": "top me off when you get a sec",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "h09",
+   "text": "hey can you heal me real quick",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "h10",
+   "text": "low hp, heal?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "hn01",
+   "text": "I'm full, thanks",
+   "expect": "none"
+  },
+  {
+   "id": "hn02",
+   "text": "healing is so boring on this char",
+   "expect": "none"
+  },
+  {
+   "id": "hn03",
+   "text": "can you heal the tank?",
+   "expect": "none"
+  },
+  {
+   "id": "hn04",
+   "text": "heal Bob please",
+   "expect": "none"
+  },
+  {
+   "id": "hn05",
+   "text": "he kept whispering \"can you top me off?\" all night",
+   "expect": "none"
+  },
+  {
+   "id": "hn06",
+   "text": "lol imagine asking a priest to top you off",
+   "expect": "none"
+  },
+  {
+   "id": "hn07",
+   "text": "do you heal in dungeons?",
+   "expect": "none"
+  },
+  {
+   "id": "hn08",
+   "text": "nice heals back there!",
+   "expect": "none"
+  },
+  {
+   "id": "hn09",
+   "text": "I'll bandage myself, no worries",
+   "expect": "none"
+  },
+  {
+   "id": "hn10",
+   "text": "are you a healer?",
+   "expect": "none"
+  },
+  {
+   "id": "hn11",
+   "text": "who's healing tonight?",
+   "expect": "none"
+  },
+  {
+   "id": "hn12",
+   "text": "my health bar addon is broken",
+   "expect": "none"
+  },
+  {
+   "id": "s01",
+   "text": "Got any water?",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "s02",
+   "text": "Can I get food?",
+   "expect": "provide_supplies:food"
+  },
+  {
+   "id": "s03",
+   "text": "Could I get food and water?",
+   "expect": "provide_supplies:both"
+  },
+  {
+   "id": "s04",
+   "text": "any food?",
+   "expect": "provide_supplies:food"
+  },
+  {
+   "id": "s05",
+   "text": "can you conjure me some water",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "s06",
+   "text": "need water pls",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "s07",
+   "text": "can I get some mage water?",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "s08",
+   "text": "drinks pls",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "s09",
+   "text": "could you make me some food and drinks?",
+   "expect": "provide_supplies:both"
+  },
+  {
+   "id": "s10",
+   "text": "spare some bread?",
+   "expect": "provide_supplies:food"
+  },
+  {
+   "id": "s11",
+   "text": "gimme water",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "s12",
+   "text": "hook me up with some food",
+   "expect": "provide_supplies:food"
+  },
+  {
+   "id": "s13",
+   "text": "can I get a stack of water?",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "s14",
+   "text": "food and water please",
+   "expect": "provide_supplies:both"
+  },
+  {
+   "id": "sn01",
+   "text": "I've got water, thanks",
+   "expect": "none"
+  },
+  {
+   "id": "sn02",
+   "text": "I already have food",
+   "expect": "none"
+  },
+  {
+   "id": "sn03",
+   "text": "do mages make food?",
+   "expect": "none"
+  },
+  {
+   "id": "sn04",
+   "text": "this water tastes weird",
+   "expect": "none"
+  },
+  {
+   "id": "sn05",
+   "text": "I need to buy food from the vendor",
+   "expect": "none"
+  },
+  {
+   "id": "sn06",
+   "text": "where can I buy water?",
+   "expect": "none"
+  },
+  {
+   "id": "sn07",
+   "text": "the innkeeper sells food",
+   "expect": "none"
+  },
+  {
+   "id": "sn08",
+   "text": "thanks for the water!",
+   "expect": "none"
+  },
+  {
+   "id": "sn09",
+   "text": "got any good food recipes?",
+   "expect": "none"
+  },
+  {
+   "id": "sn10",
+   "text": "did you eat yet?",
+   "expect": "none"
+  },
+  {
+   "id": "sn11",
+   "text": "want some water?",
+   "expect": "none"
+  },
+  {
+   "id": "sn12",
+   "text": "no water needed, I'm a warrior lol",
+   "expect": "none"
+  },
+  {
+   "id": "sn13",
+   "text": "he asked me \"got any water?\" and I laughed",
+   "expect": "none"
+  },
+  {
+   "id": "sn14",
+   "text": "can you give Bob some water?",
+   "expect": "none"
+  },
+  {
+   "id": "x01",
+   "text": "you running deadmines later?",
+   "expect": "none"
+  },
+  {
+   "id": "x02",
+   "text": "hey",
+   "expect": "none"
+  },
+  {
+   "id": "x03",
+   "text": "what spec are you?",
+   "expect": "none"
+  },
+  {
+   "id": "x04",
+   "text": "can you help me with this quest?",
+   "expect": "none"
+  },
+  {
+   "id": "ho01",
+   "heldout": true,
+   "text": "could you heal me up a bit?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "ho02",
+   "heldout": true,
+   "text": "any chance of some water?",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "ho03",
+   "heldout": true,
+   "text": "I'm out of water, can you make some?",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "ho04",
+   "heldout": true,
+   "text": "wanna top me off?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "ho05",
+   "heldout": true,
+   "text": "can you toss me some food",
+   "expect": "provide_supplies:food"
+  },
+  {
+   "id": "ho06",
+   "heldout": true,
+   "text": "heal pls I'm at 30%",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "ho07",
+   "heldout": true,
+   "text": "got food? starving here",
+   "expect": "provide_supplies:food"
+  },
+  {
+   "id": "ho08",
+   "heldout": true,
+   "text": "mind conjuring some water and food for me?",
+   "expect": "provide_supplies:both"
+  },
+  {
+   "id": "ho09",
+   "heldout": true,
+   "text": "you need a heal?",
+   "expect": "none"
+  },
+  {
+   "id": "ho10",
+   "heldout": true,
+   "text": "want food? I have extra",
+   "expect": "none"
+  },
+  {
+   "id": "ho11",
+   "heldout": true,
+   "text": "I'm out of water, gonna drink at the inn",
+   "expect": "none"
+  },
+  {
+   "id": "ho12",
+   "heldout": true,
+   "text": "I heal better than you lol",
+   "expect": "none"
+  },
+  {
+   "id": "ho13",
+   "heldout": true,
+   "text": "brb getting food irl",
+   "expect": "none"
+  },
+  {
+   "id": "ho14",
+   "heldout": true,
+   "text": "heal the priest pls",
+   "expect": "none"
+  },
+  {
+   "id": "ho15",
+   "heldout": true,
+   "text": "did you get the water I sent?",
+   "expect": "none"
+  },
+  {
+   "id": "ho16",
+   "heldout": true,
+   "text": "do you want to heal me?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "gp01",
+   "group": true,
+   "text": "anyone got water?",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "gp02",
+   "group": true,
+   "text": "can someone heal me?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "gp03",
+   "group": true,
+   "text": "any mage have food for me?",
+   "expect": "provide_supplies:food"
+  },
+  {
+   "id": "gp04",
+   "group": true,
+   "text": "could a healer top me off?",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "gp05",
+   "group": true,
+   "text": "who's got water for me?",
+   "expect": "provide_supplies:water"
+  },
+  {
+   "id": "gp06",
+   "group": true,
+   "text": "someone heal me pls",
+   "expect": "heal_requester"
+  },
+  {
+   "id": "gn01",
+   "group": true,
+   "text": "anyone else out of water?",
+   "expect": "none"
+  },
+  {
+   "id": "gn02",
+   "group": true,
+   "text": "someone should heal the tank",
+   "expect": "none"
+  },
+  {
+   "id": "gn03",
+   "group": true,
+   "text": "does anyone have good food recipes?",
+   "expect": "none"
+  },
+  {
+   "id": "gn04",
+   "group": true,
+   "text": "everyone drink up before the pull",
+   "expect": "none"
+  },
+  {
+   "id": "gn05",
+   "group": true,
+   "text": "who's healing this run?",
+   "expect": "none"
+  },
+  {
+   "id": "gn06",
+   "group": true,
+   "text": "did anyone bring water for the raid?",
+   "expect": "none"
+  }
  ]
 }

@@ -108,10 +108,12 @@ def lexical_gate(message):
     return True, 'candidate'
 
 
-_PROMPT = """You classify one private whisper from a player to a game companion.
-Decide whether the player is asking the companion, right now, to do one of these:
+_PROMPT = """You classify one chat line a player sent to their game companions (a whisper, party chat or /say).
+Decide whether the player is asking a companion, right now, to do one of these:
 - heal_requester: heal the player who is speaking (for example "can you top me off?", "heal me pls").
 - provide_supplies: hand the speaker conjured food and/or water (for example "got any water?", "can I get food?").
+A request counts whether it is aimed at one companion or at the whole group ("anyone got water?",
+"can someone heal me?").
 Otherwise the intent is none. It is none when the player:
 - states what they have or don't need ("I've got water, thanks", "I'm full"),
 - offers something to the companion ("want some water?", "you need food?"),
@@ -121,7 +123,7 @@ Otherwise the intent is none. It is none when the player:
 For provide_supplies, supplies is exactly what was asked for: "food", "water", or "both" when both are asked for.
 Reply with JSON only: {{"intent": "none|heal_requester|provide_supplies", "supplies": "none|food|water|both"}}
 
-Whisper: {message}"""
+Line: {message}"""
 
 
 def build_prompt(message):
@@ -190,16 +192,170 @@ def classify(client, config, message):
     return reconcile(message, parse_model_reply(raw))
 
 
-def queue_action(db, *, event_id, requester_guid, bot_guid, audience, action, config):
-    """Insert the typed request once per whisper event. True if this call stored it."""
+def queue_action(db, *, event_id, requester_guid, bot_guid, audience, action, config, channel='whisper'):
+    """Insert the typed request once per source event. True if this call stored it."""
+    if channel not in CHANNELS:
+        raise ValueError(channel)
     expiry = max(3, min(60, int(config.get('LLMChatter.Actions.RequestExpirySeconds', 15))))
     with db.cursor() as cursor:
         cursor.execute(
             """INSERT IGNORE INTO llm_chatter_bot_actions
-               (event_id, requester_guid, bot_guid, audience, intent, supplies, expires_at)
-               VALUES (%s, %s, %s, %s, %s, %s, NOW(6) + INTERVAL %s SECOND)""",
-            (event_id, requester_guid, bot_guid, audience.encode('utf-8'), action.intent,
+               (event_id, requester_guid, bot_guid, audience, channel, intent, supplies, expires_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, NOW(6) + INTERVAL %s SECOND)""",
+            (event_id, requester_guid, bot_guid, audience.encode('utf-8'), channel, action.intent,
              action.supplies, expiry))
         stored = cursor.rowcount == 1
     db.commit()
     return stored
+
+
+# ---------------------------------------------------------------------------
+# Group surfaces (party chat, /say): several bots may hear one request.
+# ---------------------------------------------------------------------------
+CHANNELS = ('whisper', 'party', 'say')
+HEALING_CLASSES = {2, 5, 7, 11}   # paladin, priest, shaman, druid
+MAGE_CLASS = 8
+
+
+def address_of(message, names):
+    """(text without a leading "Name," / "@Name", the bot name the line is aimed at or None).
+
+    A name at the start ("Ash, top me off") or anywhere as a whole word ("can you top me
+    off Ash?") addresses that bot. Only names in ``names`` count.
+    """
+    text = (message or '').strip()
+    lowered = {name.casefold(): name for name in names if name}
+    lead = re.match(r'^@?([\w-]+)\s*[:,]?\s+', text)
+    if lead and lead[1].casefold() in lowered:
+        return text[lead.end():], lowered[lead[1].casefold()]
+    for key, name in lowered.items():
+        if re.search(rf'(?<![\w-]){re.escape(key)}(?![\w-])', text.casefold()):
+            return text, name
+    return text, None
+
+
+def choose_bot(action, bots, addressed=None):
+    """The one bot that should act, or None.
+
+    ``bots``: dicts with bot_guid, bot_name, class (id) and healer (Playerbots heal role),
+    in preference order. An addressed bot always gets the request (the worldserver then
+    answers "I'm not set up to heal" etc. from its own checks). Unaddressed, a heal goes
+    to a bot in the healer role (else a healing class) and supplies to a mage; with none
+    in the group nobody acts and the line stays ordinary conversation.
+    """
+    if addressed:
+        return next((b for b in bots if b['bot_name'].casefold() == addressed.casefold()), None)
+    if action.intent == 'heal_requester':
+        healers = [b for b in bots if b.get('healer')] or [b for b in bots if int(b.get('class') or 0)
+                                                           in HEALING_CLASSES]
+        return healers[0] if healers else None
+    if action.intent == 'provide_supplies':
+        return next((b for b in bots if int(b.get('class') or 0) == MAGE_CLASS), None)
+    return None
+
+
+def admit_turn(db, event_id, turn, audience, bot_guid):
+    """Consume this turn once (durable), like whisper/party admission. True if admitted."""
+    with db.cursor() as cursor:
+        cursor.execute(
+            """INSERT IGNORE INTO llm_reactive_reply_turn (turn_key, event_id, audience, bot_guid)
+               SELECT %s, id, %s, %s FROM llm_chatter_events
+               WHERE id = %s AND status = 'processing' AND expires_at > NOW(6)""",
+            (turn, audience.encode('utf-8'), bot_guid, event_id))
+        admitted = cursor.rowcount == 1
+    db.commit()
+    return admitted
+
+
+def suppress_say_replies(db, requester_guid, event_created_at):
+    """A /say line that became an action is answered by the outcome, not by proximity chatter.
+
+    Skips proximity events for the same speaker created around the same line and drops
+    their undelivered replies (a reply already being generated can still slip through).
+    """
+    window = """e.event_type IN ('proximity_player_say', 'proximity_player_conversation')
+                AND e.created_at BETWEEN %s - INTERVAL 3 SECOND AND %s + INTERVAL 3 SECOND
+                AND JSON_VALID(e.extra_data)
+                AND CAST(JSON_UNQUOTE(JSON_EXTRACT(e.extra_data, '$.player_guid')) AS UNSIGNED) = %s"""
+    params = (event_created_at, event_created_at, requester_guid)
+    with db.cursor() as cursor:
+        cursor.execute(f"UPDATE llm_chatter_events e SET e.status = 'skipped' WHERE e.status = 'pending' AND {window}",
+                       params)
+        cursor.execute(f"""UPDATE llm_chatter_messages m JOIN llm_chatter_events e ON e.id = m.event_id
+                           SET m.delivered = 1, m.delivered_at = NOW(), m.drop_reason = 'superseded_by_action'
+                           WHERE m.delivered = 0 AND {window}""", params)
+    db.commit()
+
+
+def try_group_action(db, client, config, *, event, channel, message, bots, other_names, audience, turn,
+                     reserve=None):
+    """Shared party / say path. None = not an action (caller continues as conversation).
+
+    ``reserve`` is the surface's own turn admission (party: reserve_party_reply); /say uses
+    admit_turn. The audience stored for /say binds the chosen bot: say:<epoch>:<player>:<bot>.
+    """
+    if not actions_enabled(config) or not bots:
+        return None
+    text, addressed = address_of(message, [b['bot_name'] for b in bots])
+    if addressed is None:
+        lead = re.match(r'^@?([\w-]+)\s*[:,]', (message or '').strip())
+        if lead and lead[1].casefold() in {n.casefold() for n in other_names}:
+            return None  # spoken to another player
+    action = classify(client, config, text)
+    event_id = event['id']
+    from chatter_trace import record as trace
+    trace(event_id=event_id, surface=channel, decision='action_intent', reason=action.reason,
+          intent=action.intent, supplies=action.supplies, addressed=bool(addressed))
+    if not action.is_action:
+        return None
+    bot = choose_bot(action, bots, addressed)
+    if bot is None:
+        trace(event_id=event_id, surface=channel, decision='action_unserved', intent=action.intent)
+        return None
+    requester = int(event.get('subject_guid') or 0)
+    bound = f"{audience}:{bot['bot_guid']}" if channel == 'say' else audience
+    from chatter_group_state import _mark_event
+    if reserve is not None:
+        context = reserve(bot['bot_guid'])
+    else:
+        from contextlib import nullcontext
+        context = nullcontext(admit_turn(db, event_id, turn, audience, bot['bot_guid']))
+    with context as admitted:
+        if not admitted:
+            _mark_event(db, event_id, 'skipped')
+            return False
+        stored = queue_action(db, event_id=event_id, requester_guid=requester, bot_guid=bot['bot_guid'],
+                              audience=bound, action=action, config=config, channel=channel)
+    if stored and channel == 'say' and event.get('created_at') is not None:
+        suppress_say_replies(db, requester, event['created_at'])
+    trace(event_id=event_id, surface=channel, outcome='action_queued' if stored else 'action_duplicate',
+          bot_guid=bot['bot_guid'])
+    _mark_event(db, event_id, 'completed')
+    return stored
+
+
+_SAY_AUDIENCE = re.compile(r'say:[0-9]+:([0-9]+)')
+
+
+def process_bot_action_say_event(db, client, config, event):
+    """bot_action_say: a grouped real player's /say line with action words (LLMChatterAction.cpp)."""
+    from chatter_group_state import _mark_event
+    from chatter_shared import parse_extra_data
+    extra = parse_extra_data(event.get('extra_data'), event['id'], 'bot_action_say') or {}
+    audience = extra.get('reactive_audience', '')
+    match = _SAY_AUDIENCE.fullmatch(audience)
+    bots = [b for b in extra.get('bots') or [] if isinstance(b, dict) and b.get('bot_guid') and b.get('bot_name')]
+    if (not actions_enabled(config) or not match or not extra.get('reactive_turn') or not bots
+            or int(match[1]) != int(event.get('subject_guid') or 0) or not extra.get('player_message')):
+        _mark_event(db, event['id'], 'skipped')
+        return False
+    from chatter_group import _is_playerbot_command
+    if _is_playerbot_command(extra['player_message']):
+        _mark_event(db, event['id'], 'skipped')
+        return False
+    result = try_group_action(db, client, config, event=event, channel='say', message=extra['player_message'],
+                              bots=bots, other_names=(), audience=audience, turn=extra['reactive_turn'])
+    if result is None:
+        _mark_event(db, event['id'], 'skipped')  # ordinary /say: proximity chatter answers it
+        return False
+    return result

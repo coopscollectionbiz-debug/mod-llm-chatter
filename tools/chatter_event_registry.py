@@ -532,6 +532,24 @@ EVENT_REGISTRY: Dict[str, EventSpec] = {
         },
     ),
 
+    'bot_action_say': EventSpec(
+        handler_module='chatter_actions',
+        handler_func='process_bot_action_say_event',
+        producer='LLMChatterAction.cpp',
+        priority='high',
+        description=(
+            'Grouped real player\'s /say line with action words: classify a requested bot '
+            'action (heal / mage supplies) for the grouped bots in /say range'
+        ),
+        payload_fields={
+            'reactive_audience': (str, True),
+            'reactive_turn': (str, True),
+            'player_name': (str, True),
+            'player_message': (str, True),
+            'bots': (list, True),
+        },
+    ),
+
     'player_enters_zone': EventSpec(
         handler_module='chatter_events',
         handler_func=(

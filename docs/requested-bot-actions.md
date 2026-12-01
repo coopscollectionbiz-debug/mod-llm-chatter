@@ -1,17 +1,34 @@
 # Requested bot actions
 
-A real player can whisper a grouped playerbot and ask it to do something. The first slice covers two requests:
+A real player can ask a playerbot in their group to do something, by whisper, in party chat, or in /say. Two requests are supported:
 
 - **Heal the requester.** "can you top me off?" to a healer bot. The bot heals the speaker toward full health with Playerbots' own heal spells and stops when the speaker is full, the request expires, or the request stops being valid. If the speaker is already full, it casts nothing.
 - **Mage supplies.** "got any water?", "can I get food?", "could I get food and water?" to a mage bot. The mage uses conjured stacks it already carries, or conjures them through Playerbots' `conjure food` / `conjure water` actions. It then opens a normal trade window holding exactly the requested items. The player accepts or cancels the trade.
 
-The feature is off by default (`LLMChatter.Actions.Enable = 0`). With it off, whispers behave exactly as before.
+The feature is off by default (`LLMChatter.Actions.Enable = 0`). With it off, whispers, party chat and /say behave exactly as before.
+
+## Where requests can be made
+
+| Channel | Who can act | Which bot | Bot answers in |
+|---|---|---|---|
+| Whisper | the whispered bot | the whispered bot | whisper |
+| Party chat | bots in the speaker's group (the party event's eligible bots) | the bot named in the line ("Ash, top me off", "@Vex got water?", or the name anywhere as a word); otherwise a heal goes to a bot in the healer role (else a healing class) and supplies go to a mage | party chat |
+| /say | the speaker's grouped bots within /say range (`CONFIG_LISTEN_RANGE_SAY`) | same rule as party, nearest first | /say |
+
+- Group-wide asks count as requests: "anyone got water?", "can someone heal me?". If no bot in the group can serve one, nothing acts and the line stays ordinary conversation.
+- A line aimed at another player ("Nell, can you top me off?") never triggers an action.
+- A named bot that cannot help still answers truthfully ("I'm not set up to heal right now.").
+- In party chat the action check runs before the social reply decision, so party gating never swallows a request.
+- In /say the line still reaches proximity chatter. When it becomes an action, pending or undelivered proximity replies to that same line are dropped (`superseded_by_action`), so the bot doesn't answer twice. A proximity reply that is already being generated can still slip through.
 
 ## How it works
 
 ```
 player whisper ─► LLMChatterWhisper.cpp (unchanged: rejects Playerbots commands, binds sender+bot)
                 └► bot_player_whisper event ─► chatter_whisper.py
+party chat ─► bot_group_player_msg (existing) ─► chatter_group.py ─► try_group_action (before the social decision)
+/say ─► LLMChatterAction.cpp HandlePlayerSayActionRequest (grouped bots in /say range, action words only)
+      └► bot_action_say event ─► chatter_actions.process_bot_action_say_event ─► try_group_action
                        │  reserve_whisper_reply (one admission per whisper turn)
                        │  chatter_actions.classify:
                        │     lexical gate ─► quick model → JSON ─► reconcile with the words used
@@ -25,10 +42,10 @@ worldserver (WorldScript::OnUpdate, world thread between map updates)
        supplies: FindConjured ─► DoSpecificAction("conjure …") ─► HandleInitiateTradeOpcode
                  ─► HandleSetTradeItemOpcode ─► player accepts/cancels (Playerbots' TradeStatusAction accepts after the player)
                  ─► requester's bag counts decide delivered vs canceled
-     outcome ─► llm_chatter_bot_actions.status/outcome + whisper to the requester
+     outcome ─► llm_chatter_bot_actions.status/outcome + reply in the request's channel
 ```
 
-**Trust boundary.** The model returns only `{"intent": none|heal_requester|provide_supplies, "supplies": none|food|water|both}`. The row stores the source event id, the requester and bot guids taken from the bound whisper audience, and that typed intent. Spell names, item choice, target, stack and trade steps are all chosen in `LLMChatterAction.cpp` from live game state.
+**Trust boundary.** The model returns only `{"intent": none|heal_requester|provide_supplies, "supplies": none|food|water|both}`. The row stores the source event id, the requester and bot guids, the channel, the audience the worldserver minted for the request, and that typed intent. Audiences are the whisper pair, the party (process epoch and group id), or `say:<epoch>:<player>:<bot>`; the worldserver rechecks the audience on every step. Spell names, item choice, target, stack and trade steps are all chosen in `LLMChatterAction.cpp` from live game state.
 
 **Intent recognition** (`tools/chatter_actions.py`):
 
@@ -53,6 +70,7 @@ worldserver (WorldScript::OnUpdate, world thread between map updates)
 | Supplies: requester's bags cannot hold the offered stacks (`Player::CanStoreItems`, the check the core trade runs on accept) | "Your bags are full, make some room and ask again." before any trade is opened |
 | Supplies: core trade handler refused (stunned, dead, combat, etc.) | `trade_refused` reply |
 | Trade left open past `TradeTimeoutSeconds` | bot cancels it, "Canceled the trade since it sat open too long." |
+| Requester accepted but the bot side did not within 1.5 s | the executor accepts the bot side through the core handler, only if the requester's side holds no items or money and the bot's side holds exactly the offered stacks (logged). Playerbots' trade-status queue is last-in-first-out with one pending event per trigger, so a burst of window updates can drop the accept signal |
 
 **Duplicates.** A whisper event that gets processed twice is stopped three times over. The whisper turn admission in `llm_reactive_reply_turn` admits a turn only once. `UNIQUE(event_id)` on `llm_chatter_bot_actions` blocks a second row for the same event. The world-side `Registry` admits each row id once, so an overlapping poll is ignored, and runs one action per bot. A second request for the same thing while it is running is recorded as `duplicate` and gets no reply, and a different request gets "Give me a moment, I'm still busy." The heal loop starts at most one cast at a time. The trade is opened once, and items are placed once.
 
@@ -115,6 +133,13 @@ FROM llm_chatter_bot_actions ORDER BY id DESC LIMIT 10;
 | 12 | Leave the trade window open for 60 s | The bot cancels it, nothing transfers, and you get the timeout line. |
 | 13 | Set `LLMChatter.Actions.Enable = 0`, `.reload config` (or restart), repeat #1 | Normal chatter reply only. No row, no cast. |
 
+## Logging
+
+- At startup: `[LLMChatter] requested bot actions enabled|disabled`.
+- On the first poll: `[LLMChatter] bot actions on: polling every N ms`.
+- For each finished request: `[LLMChatter] bot action <id> <channel> <intent> bot=<guid> requester=<guid> -> <outcome>`.
+- Each bot-side accept: `[LLMChatter] bot action <id>: requester accepted, accepting the bot side`.
+
 ## Verified so far
 
 **Unit and contract tests.** `python -m pytest tools/tests` (excluding `integration/`) on `codex/bot-actions`: 1379 passed, 6 skipped. `tools/tests/cpp/test_bot_actions.cpp` compiles with MSVC (`/W4 /WX`) and runs.
@@ -124,28 +149,40 @@ FROM llm_chatter_bot_actions ORDER BY id DESC LIMIT 10;
 - The full Windows worldserver links, both in the shared `C:\Build` and in the staging build.
 - `apps/codestyle/codestyle-cpp.py` reports no findings in the new files.
 
-**Real-model classifier eval** (`action_intent_eval.py`, `gpt-6-luna`, the production quick-classifier default; 70 phrases × 3 runs):
+**Real-model classifier eval** (`action_intent_eval.py`, `gpt-6-luna`, the production quick-classifier default). Latest run: 82 phrases × 3 runs, including group-addressed party and /say lines. Every group phrasing was right. The misses were two timeouts, which count as "no action". "do you want to heal me?" was read as no action 2 times out of 3. The one false action was "did anyone bring water for the raid?", read as a water request every run; it is ambiguous, and the effect is a trade the player can cancel. The earlier 70-phrase run:
 - 70/70 on every run, with no false actions and no run-to-run differences.
 - The first pass found three real requests the gate blocked ("mind patching me up?", "drinks pls", "food and water please"), plus one model mistake on an offer ("want some water?"). All four were fixed and covered by unit tests.
 - Latency was p50 1.6 s and p95 7.9 s. One request out of 210 hit the 15 s client timeout, which counted as "no action".
 
-**Staging end-to-end** (`staging_actions_e2e.py` on `C:\WHE-Staging\Chatter2`, run 4, all 10 scenarios pass):
+**Staging end-to-end** (`staging_actions_e2e.py` on `C:\WHE-Staging\Chatter2`, run 8, all 16 scenarios pass):
 - The run used a staging worldserver built from this branch, a disposable database, the deterministic fake provider, and a headless 3.3.5a client.
 - Pass/fail is judged from game packets, saved bag counts, and the `llm_chatter_bot_actions` rows.
 
 | Scenario | Game-side result |
 |---|---|
-| Heal while injured (paladin with `co +heal`) | Flash of Light landed on the player (`SMSG_SPELLHEALLOG`, 169 effective); "There, you're topped off."; `topped_off` |
-| Same request at full health | no heal packet; "You're already at full health."; `already_full` |
-| Heal request to the mage | "I'm not set up to heal right now."; `not_healer`; no cast |
-| "I've got water, thanks" | no trade, no row |
-| "Got any water?", accepted | conjured, window held only water (2288 ×20); player's bags +20; "Opening a trade with water." then "Enjoy!"; `delivered` |
-| "Can I get food?", canceled | window held only food (1113 ×18); bags +0; "No problem, the trade's canceled."; `trade_canceled` |
-| "Could I get food and water?", accepted | both in the window; bags +18 food and +20 water; `delivered` |
+| Whisper: heal while injured (paladin with `co +heal`) | Flash of Light landed on the player (`SMSG_SPELLHEALLOG`); "There, you're topped off."; `topped_off` |
+| Whisper: same request at full health | no heal packet; "You're already at full health."; `already_full` |
+| Whisper: heal request to the mage | "I'm not set up to heal right now."; `not_healer`; no cast |
+| Whisper: "I've got water, thanks" | no trade, no row |
+| Whisper: "Got any water?", accepted | window held only water (2288 ×20); bags +20; "Opening a trade with water." then "Enjoy!" |
+| Whisper: "Can I get food?", canceled | window held only food (1113 ×18); bags +0; "No problem, the trade's canceled." |
+| Whisper: "Could I get food and water?", accepted | both in the window; bags +18 food and +20 water |
 | Duplicate row injected while a request runs | one trade only; the extra row recorded `duplicate` |
-| Backpack full, "Got any water?" | "Your bags are full, make some room and ask again."; no trade opened; `requester_bags_full` |
+| Party: "can you top me off?" (no name) | the healer chose itself; heal landed; reply in party chat |
+| Party: "anyone got water?" | the mage opened the trade; bags +20; "Enjoy!" in party chat |
+| Party: "I've got water, thanks" | no trade, no row |
+| /say: "Auctioneer, can I get food?" | bags +18 food; "Enjoy!" in /say |
+| /say: "can you top me off?" (no name) | heal landed; reply in /say |
+| Rows carry their channel | `whisper`, `party` and `say` all present |
+| Backpack and bag full, "Got any water?" | "Your bags are full, make some room and ask again."; no trade opened; `requester_bags_full` |
 
-Earlier staging runs found the bags-full gap. With a full backpack, the core refused the bot's accept without telling the player, and the trade sat until it timed out. The mage now refuses before opening the window. The same runs showed that a healer of the other faction never receives the whisper (by design), and that a bot without a heal strategy is refused as `not_healer`.
+What earlier staging runs turned up, all fixed:
+- A trade the requester's bags could never hold. The core refused it without telling the player, and it sat until the timeout.
+- Two-stack trades where the bot missed the requester's accept. This is the last-in-first-out trade-status queue described above, now covered by the bot-side accept.
+
+Two setup lessons from the same runs:
+- Staging is an incremental build, so swapping the module junction to another checkout needs the `LLMChatter*.obj` files deleted. Without that, older sources are not recompiled and the binary mixes both checkouts.
+- A healer of the other faction never receives the whisper (by design).
 
 **Still open:**
 - The live heal was a single cast topping off a small deficit. The reassess-after-each-cast loop over several casts is covered by unit tests only.

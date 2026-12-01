@@ -2865,7 +2865,10 @@ LLMChatter.Whisper.ExpirySeconds = 20
 
 #
 #   LLMChatter.Actions.Enable [WORLD][BRIDGE]
-#       Let a real player ask a grouped playerbot, by whisper, to act:
+#       Let a real player ask a playerbot in their group to act, by
+#       whisper, party chat or /say (grouped bots in /say range). Unnamed
+#       party and /say requests go to the bot able to serve them (healer
+#       role / mage); the bot answers in the same channel:
 #         - a healer bot heals the requester toward full health
 #           ("can you top me off?")
 #         - a mage bot hands over conjured food, water or both through the

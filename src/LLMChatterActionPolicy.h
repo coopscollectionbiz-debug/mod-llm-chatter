@@ -32,6 +32,23 @@ enum class Supplies : uint8_t
     Both
 };
 
+// Where the request was made, and so where the bot answers.
+enum class ActionChannel : uint8_t
+{
+    Whisper,
+    Party,
+    Say
+};
+
+inline ActionChannel ParseChannel(std::string_view text)
+{
+    if (text == "party")
+        return ActionChannel::Party;
+    if (text == "say")
+        return ActionChannel::Say;
+    return ActionChannel::Whisper;
+}
+
 // Class ids as in SharedDefines.h (kept numeric so this header stays game-free).
 constexpr uint8_t CLASS_ID_PALADIN = 2;
 constexpr uint8_t CLASS_ID_PRIEST = 5;
@@ -285,6 +302,28 @@ inline Outcome ClassifyTradeEnd(Range const& lines, bool timedOut)
     if (!any)
         return timedOut ? Outcome::TradeTimedOut : Outcome::TradeCanceled;
     return Outcome::Delivered;
+}
+
+// ---------------------------------------------------------------------------
+// Bot-side accept. Playerbots' TradeStatusAction normally accepts after the
+// requester does, but it can miss the accept when trade updates arrive in a
+// burst. Only then, and only for a pure gift of exactly what was offered,
+// does the executor accept the bot's side. The requester always accepts first.
+// ---------------------------------------------------------------------------
+struct AcceptState
+{
+    bool requesterAccepted = false;
+    bool botAccepted = false;
+    bool offerExact = false;           // bot side holds exactly the stacks this action placed
+    bool requesterSideEmpty = false;   // requester offers no items and no money
+    uint32_t msSinceRequesterAccepted = 0;
+    uint32_t graceMs = 1500;
+};
+
+inline bool ShouldAcceptForBot(AcceptState const& s)
+{
+    return s.requesterAccepted && !s.botAccepted && s.offerExact && s.requesterSideEmpty
+        && s.msSinceRequesterAccepted >= s.graceMs;
 }
 
 // ---------------------------------------------------------------------------

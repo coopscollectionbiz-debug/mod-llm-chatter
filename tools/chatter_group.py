@@ -29,6 +29,7 @@ and chatter_prompts.
 from chatter_relationships import ambient_context
 from chatter_surfaces import initiation_gate
 from chatter_personality import willing_to_speak, player_prompt
+from chatter_actions import actions_enabled, try_group_action
 from chatter_reactive import recent_transcript, reserve_party_reply, select_party_responder
 from chatter_trace import record as trace
 
@@ -1926,6 +1927,23 @@ def process_group_player_msg_event(
     if not all_bots:
         _mark_event(db, event_id, 'skipped')
         return False
+
+    # Requested bot actions ("can you top me off?", "got any water?") come before the
+    # social decision: the worldserver answers them from the game outcome.
+    if actions_enabled(config):
+        cursor.execute(
+            "SELECT guid, class FROM characters WHERE guid IN (%s)" % ','.join(['%s'] * len(all_bots)),
+            tuple(candidate['bot_guid'] for candidate in all_bots))
+        classes = {row['guid']: row['class'] for row in cursor.fetchall()}
+        action_bots = [{'bot_guid': candidate['bot_guid'], 'bot_name': candidate['bot_name'],
+                        'class': classes.get(candidate['bot_guid'], 0),
+                        'healer': (candidate.get('role') or '') == 'healer'} for candidate in all_bots]
+        handled = try_group_action(
+            db, client, config, event=event, channel='party', message=raw_player_message, bots=action_bots,
+            other_names=extra_data.get('reactive_humans', ()), audience=audience, turn=turn,
+            reserve=lambda bot_guid: reserve_party_reply(db, event_id, turn, audience, bot_guid, True, config))
+        if handled is not None:
+            return handled
 
     history = recent_transcript(db, audience)
     chat_hist = format_chat_history(history)

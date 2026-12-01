@@ -302,9 +302,10 @@ uint32 RollConfiguredDelay(
         sLLMChatterConfig->*maxMember);
 }
 
-constexpr std::array<EventPriorityRule, 40>
+constexpr std::array<EventPriorityRule, 41>
     kTierPriorityRules = {{
         {"bot_player_whisper",      PRIORITY_HIGH_LOCAL},
+        {"bot_action_say",          PRIORITY_HIGH_LOCAL},
         {"bot_group_combat",        PRIORITY_CRITICAL},
         {"bot_group_spell_cast",    PRIORITY_CRITICAL},
         {"bot_group_nearby_object", PRIORITY_CRITICAL},

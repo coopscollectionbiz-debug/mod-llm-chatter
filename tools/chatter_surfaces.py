@@ -192,6 +192,7 @@ EVENT_SURFACE = {
     'holiday_start': 'world_event', 'holiday_end': 'world_event', 'transport_arrives': 'world_event',
     'minor_event': 'world_event',
     'bot_backstory_regen': 'system', 'bot_tone_regen': 'system',
+    'bot_action_say': 'system',  # only classifies; replies come from the worldserver outcome
 }
 
 PLAYER_EVENTS = {'player_general_msg', 'bot_group_player_msg', 'guild_player_message',

@@ -379,6 +379,7 @@ def fetch_pending_events(db, config, max_count):
               -- Whispers cross zones: the bound pair is checked by the
               -- handler and again at delivery, not by zone presence.
               OR e.event_type = 'bot_player_whisper'
+              OR e.event_type = 'bot_action_say'
               OR e.event_type = 'player_enters_zone'
               OR e.event_type LIKE 'proximity_%%'
               OR e.event_type LIKE 'guild_%%'

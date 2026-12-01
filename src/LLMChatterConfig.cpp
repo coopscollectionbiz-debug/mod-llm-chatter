@@ -411,6 +411,8 @@ void LLMChatterConfig::LoadConfig()
         GetChatterOption<uint32>("LLMChatter.Actions.SupplyMaxSeconds", 20), 5, 120);
     _actionsTradeTimeoutSeconds = std::clamp<uint32>(
         GetChatterOption<uint32>("LLMChatter.Actions.TradeTimeoutSeconds", 60), 10, 300);
+    LOG_INFO("server.loading", "[LLMChatter] requested bot actions {} (Actions.Enable requires Whisper.Enable)",
+        _actionsEnable ? "enabled" : "disabled");
     _conversationalWhoEnable = GetChatterOption<bool>("LLMChatter.PlayerChat.ConversationalWho", true);
     _partyGateUrgentMinGapSeconds =
         GetChatterOption<uint32>(
