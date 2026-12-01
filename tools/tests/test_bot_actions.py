@@ -51,6 +51,11 @@ def classify(message, model_reply):
     ('Got any water?', supplies('water'), 'provide_supplies', 'water'),
     ('Can I get food?', supplies('food'), 'provide_supplies', 'food'),
     ('Could I get food and water?', supplies('both'), 'provide_supplies', 'both'),
+    # Real-model eval finds: these used to be blocked by the gate.
+    ('mind patching me up?', HEAL, 'heal_requester', 'none'),
+    ('drinks pls', supplies('water'), 'provide_supplies', 'water'),
+    ('food and water please', supplies('both'), 'provide_supplies', 'both'),
+    ('wanna top me off?', HEAL, 'heal_requester', 'none'),
 ])
 def test_requests_become_typed_intents(message, reply, intent, kind):
     result, model = classify(message, reply)
@@ -67,6 +72,10 @@ def test_requests_become_typed_intents(message, reply, intent, kind):
     "lol imagine asking a priest to top you off",
     'healing is so boring on this char',
     'that water was tasty',
+    # Offers to the bot (real-model eval: both models read "want some water?" as a request).
+    'want some water?',
+    'you need a heal?',
+    'want food? I have extra',
 ])
 def test_statements_quotes_and_discussion_never_reach_the_model(message):
     # Even a model that would wrongly say "heal" never runs.
@@ -271,7 +280,8 @@ def test_trusted_code_owns_spells_items_and_trades():
 def test_busy_trades_and_distance_fail_before_initiating():
     open_trade = _function(_executor(), 'bool StepOpenTrade(')
     initiate = open_trade.index('HandleInitiateTradeOpcode')
-    for guard in ('Outcome::RequesterTrading', 'Outcome::BotBusy', 'Outcome::TooFarToTrade'):
+    for guard in ('Outcome::RequesterTrading', 'Outcome::BotBusy', 'Outcome::TooFarToTrade',
+                  'CanStoreItems(', 'Outcome::RequesterBagsFull'):
         assert open_trade.index(guard) < initiate, guard
     assert open_trade.index('GetItemCount(') < initiate  # baseline for the delivery check
 

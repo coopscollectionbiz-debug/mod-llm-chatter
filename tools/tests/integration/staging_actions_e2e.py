@@ -1,0 +1,327 @@
+#!/usr/bin/env python3
+"""Staging end-to-end check of requested bot actions (heal the requester, mage supplies).
+
+Runs on the isolated staging stack used by staging_e2e.py (disposable MySQL on
+3338, staging worldserver 8097 / authserver 3725, bridge from this worktree,
+deterministic fake provider on 11479). A headless 3.3.5a client logs the
+player in, groups two account bots, whispers them, and judges only what the
+game itself reports:
+
+- heals: SMSG_SPELLHEALLOG packets whose target is the player and caster the
+  healer bot, plus the bot's outcome whisper;
+- supplies: the trade window contents (SMSG_TRADE_STATUS_EXTENDED), the trade
+  status (completed / canceled) and the player's saved bag counts before and
+  after (.save, then item_instance in the disposable DB);
+- every request row in llm_chatter_bot_actions and its recorded outcome.
+
+The bot-action flag is switched on only in the staging config and restored
+afterwards. Usage: python staging_actions_e2e.py [--stage C:\\WHE-Staging\\Chatter2]
+"""
+
+import argparse
+import json
+from pathlib import Path
+import re
+import sys
+import time
+
+import mysql.connector
+
+HERE = Path(__file__).resolve().parent
+TOOLS = HERE.parents[1]
+sys.path.insert(0, str(HERE))
+import staging_e2e as base  # noqa: E402
+import wow_headless_client as wow  # noqa: E402
+
+PLAYER = base.PLAYER                      # (2004, 'Test'), warrior 61
+# Alliance like the player: whispers never cross factions. Paladin 80, no talents -> Holy (heal strategy).
+HEALER = (4006, 'Tester')
+MAGE = (2003, 'Auctioneer')               # mage on the same account (raised to 20 below)
+MAGE_LEVEL = 20
+# Conjure Water r1/r2 and Conjure Food r1/r2 (learned at 4/10 and 6/12).
+MAGE_SPELLS = (5504, 5505, 587, 597)
+# Holy Light r1/r13 and Flash of Light r1/r9 for the paladin healer.
+HEALER_SPELLS = (635, 48782, 19750, 48785)
+FILLER = 2589  # Linen Cloth: fills free bag slots for the bags-full scenario
+SQL = TOOLS.parent / 'data' / 'sql' / 'characters' / 'updates' / '20261201_bot_action_requests.sql'
+FLAGS = {'LLMChatter.Whisper.Enable': '1', 'LLMChatter.Actions.Enable': '1'}
+
+
+def db():
+    conn = mysql.connector.connect(database='acore_characters', **base.DB)
+    cur = conn.cursor(dictionary=True, buffered=True)
+    cur.execute('SELECT @@port AS port, @@datadir AS datadir')
+    ident = cur.fetchone()
+    assert ident['port'] == 3338 and 'WHE-Staging' in ident['datadir'], f'not the disposable DB: {ident}'
+    return conn, cur
+
+
+def prepare_characters():
+    conn, cur = db()
+    sql = '\n'.join(line for line in SQL.read_text(encoding='utf-8').splitlines()
+                    if not line.lstrip().startswith('--'))
+    for statement in sql.split(';'):
+        if 'CREATE TABLE' in statement:
+            cur.execute(statement)
+    guids = (PLAYER[0], HEALER[0], MAGE[0])
+    cur.execute('UPDATE characters SET online=0 WHERE guid IN (%s, %s, %s)', guids)
+    cur.execute('SELECT DISTINCT guid FROM group_member WHERE memberGuid IN (%s, %s, %s)', guids)
+    for row in cur.fetchall():
+        cur.execute('DELETE FROM group_member WHERE guid=%s', (row['guid'],))
+        cur.execute('DELETE FROM `groups` WHERE guid=%s', (row['guid'],))
+    cur.execute('UPDATE characters SET level=GREATEST(level, %s) WHERE guid=%s', (MAGE_LEVEL, MAGE[0]))
+    for guid, spells in ((MAGE[0], MAGE_SPELLS), (HEALER[0], HEALER_SPELLS)):
+        for spell in spells:
+            cur.execute('INSERT IGNORE INTO character_spell (guid, spell, specMask) VALUES (%s, %s, 255)',
+                        (guid, spell))
+    # Start the mage without conjured supplies so the conjure path runs, and give the
+    # player back the bag space earlier runs (conjured stacks, filler cloth) used up.
+    for guid in (MAGE[0], PLAYER[0]):
+        cur.execute("""DELETE ci, ii FROM character_inventory ci JOIN item_instance ii ON ii.guid = ci.item
+                       JOIN acore_world.item_template it ON it.entry = ii.itemEntry
+                       WHERE ci.guid = %s AND ((it.class = 0 AND (it.Flags & 2) <> 0) OR it.entry = %s)""",
+                    (guid, FILLER))
+    cur.execute('SELECT COALESCE(MAX(id), 0) AS m FROM llm_chatter_bot_actions')
+    first_action = cur.fetchone()['m']
+    conn.close()
+    return first_action
+
+
+def bag_counts():
+    conn, cur = db()
+    cur.execute("""SELECT ii.itemEntry AS entry, SUM(ii.count) AS n FROM character_inventory ci
+                   JOIN item_instance ii ON ii.guid = ci.item WHERE ci.guid = %s GROUP BY ii.itemEntry""",
+                (PLAYER[0],))
+    counts = {row['entry']: int(row['n']) for row in cur.fetchall()}
+    conn.close()
+    return counts
+
+
+def action_rows(first_action):
+    conn, cur = db()
+    cur.execute('SELECT id, event_id, bot_guid, intent, supplies, status, outcome FROM llm_chatter_bot_actions '
+                'WHERE id > %s ORDER BY id', (first_action,))
+    rows = cur.fetchall()
+    conn.close()
+    return rows
+
+
+def set_flags(conf_path):
+    original = conf_path.read_text(encoding='utf-8')
+    text = original
+    for key, value in FLAGS.items():
+        pattern = re.compile(rf'^{re.escape(key)}\s*=.*$', re.M)
+        line = f'{key} = {value}'
+        text = pattern.sub(line, text) if pattern.search(text) else text + f'\n{line}\n'
+    conf_path.write_text(text, encoding='utf-8')
+    return original
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--stage', default=r'C:\WHE-Staging\Chatter2')
+    args = parser.parse_args()
+    stage = Path(args.stage)
+    username, password, _ = base.setup_db(stage)
+    first_action = prepare_characters()
+    stack = base.Stack(stage, logs='e2e-actions')
+    conf = stack.bin / 'configs' / 'modules' / 'mod_llm_chatter.conf'
+    original_conf = set_flags(conf)
+    results = {}
+    client = None
+
+    def whisper_from(bot, text=None):
+        return lambda l: (l['sender'] == bot[0] and l['type'] == 'whisper'
+                          and (text is None or text in l['text'].casefold()))
+
+    def record(name, ok, **info):
+        results[name] = {'pass': bool(ok), **info}
+        print(f"{name:28} {'PASS' if ok else 'FAIL'} {json.dumps(info, default=str)[:300]}", flush=True)
+
+    def gm(command, wait=1.5):
+        client.say(wow.CHAT_SAY, command)
+        time.sleep(wait)
+
+    def saved_counts():
+        gm('.save', 2.5)
+        return bag_counts()
+
+    def drain_all():
+        client.drain()
+        client.take_heals()
+        while not client.trade.empty():
+            client.trade.get_nowait()
+
+    def trade_flow(name, text, accept, expect_kinds):
+        drain_all()
+        before = saved_counts()
+        client.say(wow.CHAT_WHISPER, text, MAGE[1])
+        begun, seen = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_BEGIN, 60)
+        if not begun:
+            record(name, False, stage='no trade request', trade=seen)
+            return
+        client.begin_trade()
+        # The notice is sent after every requested item is in the window; read the window's final state.
+        notice, _ = client.wait_chat(whisper_from(MAGE, 'opening a trade'), 30)
+        time.sleep(1)
+        seen2 = []
+        while not client.trade.empty():
+            seen2.append(client.trade.get_nowait())
+        offers = [t for t in seen2 if t[0] == 'items' and t[1]]
+        items = offers[-1][2] if offers else []
+        if accept:
+            client.accept_trade()
+            done, seen3 = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_COMPLETE, 20)
+            reply, _ = client.wait_chat(whisper_from(MAGE, 'enjoy'), 15)
+        else:
+            client.cancel_trade()
+            done, seen3 = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_CANCELED, 10)
+            reply, _ = client.wait_chat(whisper_from(MAGE, 'canceled'), 15)
+        after = saved_counts()
+        gained = {entry: after.get(entry, 0) - before.get(entry, 0) for _, entry, _ in items}
+        expected_delta = {entry: (count if accept else 0) for _, entry, count in items}
+        ok = (len(items) == expect_kinds and done is not None and reply is not None
+              and notice is not None and gained == expected_delta)
+        record(name, ok, offered=items, gained=gained, notice=notice and notice['text'],
+               reply=reply and reply['text'], trade_status=[t[1] for t in seen + seen2 + seen3 if t[0] == 'status'])
+
+    try:
+        stack.start('provider', [sys.executable, str(TOOLS / 'tests' / 'fake_chat_provider.py')], str(TOOLS))
+        stack.start('authserver', [str(stack.bin / 'authserver.exe'), '-c', 'configs/authserver.conf'],
+                    str(stack.bin))
+        stack.start('worldserver', [str(stack.bin / 'worldserver.exe'), '-c', 'configs/worldserver.conf'],
+                    str(stack.bin))
+        assert base.wait_port(3725, 60), 'authserver did not listen'
+        assert base.wait_port(8097, 900), 'worldserver did not listen'
+        time.sleep(10)
+        stack.bridge(conf)
+
+        key, address, realm_id = wow.authenticate('127.0.0.1', 3725, username, password)
+        host, port = address.split(':')
+        client = wow.WorldClient('127.0.0.1', int(port), username, key, realm_id)
+        client.login(PLAYER[1])
+        time.sleep(5)
+        for bot in (HEALER, MAGE):
+            client.say(wow.CHAT_SAY, f'.playerbots bot add {bot[1]}')
+            time.sleep(8)
+            client.invite(bot[1])
+            time.sleep(6)
+        # A real player sets a companion's role with a Playerbots command; chatter never sees it.
+        client.say(wow.CHAT_WHISPER, 'co +heal,-dps', HEALER[1])
+        time.sleep(3)
+        # Bring both bots next to the player (trade distance) and let party buffs settle.
+        for bot in (HEALER, MAGE):
+            gm(f'.summon {bot[1]}', 3)
+        time.sleep(15)
+        drain_all()
+        record('setup', True, actions_from=first_action)
+
+        # 1. Heal while injured: the healer's heals must land on the player.
+        client.select(client.guid)
+        gm('.damage 40 pct', 2)
+        client.take_heals()
+        client.say(wow.CHAT_WHISPER, 'Can you top me off?', HEALER[1])
+        reply, seen = client.wait_chat(whisper_from(HEALER, 'topped off'), 45)
+        heals = [h for h in client.take_heals() if h['caster'] == HEALER[0]]
+        record('heal_injured', reply is not None and heals and sum(h['effective'] for h in heals) > 0,
+               reply=reply and reply['text'], heals=heals,
+               heard=[l['text'][:80] for l in seen if l['sender'] == HEALER[0]])
+
+        # 2. Same request at full health: no cast.
+        time.sleep(6)  # whisper cooldown
+        client.say(wow.CHAT_WHISPER, 'Can you top me off?', HEALER[1])
+        reply, seen = client.wait_chat(whisper_from(HEALER, 'already at full health'), 30)
+        time.sleep(3)
+        heals = [h for h in client.take_heals() if h['caster'] == HEALER[0]]
+        record('heal_already_full', reply is not None and not heals, reply=reply and reply['text'], heals=heals)
+
+        # 3. Unsupported bot: a heal request to the mage never casts.
+        time.sleep(6)
+        client.say(wow.CHAT_WHISPER, 'Can you top me off?', MAGE[1])
+        reply, _ = client.wait_chat(whisper_from(MAGE, 'not set up to heal'), 30)
+        record('unsupported_bot', reply is not None, reply=reply and reply['text'])
+
+        # 4. Not a request: no trade, no row.
+        time.sleep(6)
+        drain_all()
+        rows_before = len(action_rows(first_action))
+        client.say(wow.CHAT_WHISPER, "I've got water, thanks", MAGE[1])
+        trade, _ = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_BEGIN, 15)
+        record('statement_no_action', trade is None and len(action_rows(first_action)) == rows_before)
+
+        # 5-7. Supplies through the normal trade window.
+        time.sleep(6)
+        trade_flow('water_accepted', 'Got any water?', True, 1)
+        time.sleep(6)
+        trade_flow('food_canceled', 'Can I get food?', False, 1)
+        time.sleep(6)
+        trade_flow('food_and_water_accepted', 'Could I get food and water?', True, 2)
+
+        # 8. Duplicate delivery: a second row for the same running request is never executed.
+        time.sleep(6)
+        drain_all()
+        client.say(wow.CHAT_WHISPER, 'Got any water?', MAGE[1])
+        begun, _ = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_BEGIN, 60)
+        conn, cur = db()
+        cur.execute('SELECT * FROM llm_chatter_bot_actions WHERE id > %s ORDER BY id DESC LIMIT 1', (first_action,))
+        last = cur.fetchone()
+        cur.execute("""INSERT INTO llm_chatter_bot_actions
+                       (event_id, requester_guid, bot_guid, audience, intent, supplies, expires_at)
+                       VALUES (%s, %s, %s, %s, %s, %s, NOW(6) + INTERVAL 15 SECOND)""",
+                    (last['event_id'] + 1_000_000, last['requester_guid'], last['bot_guid'], last['audience'],
+                     last['intent'], last['supplies']))
+        dup_id = cur.lastrowid
+        conn.close()
+        if begun:
+            client.begin_trade()
+        time.sleep(4)
+        second, _ = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_BEGIN, 6)
+        client.cancel_trade()
+        time.sleep(4)
+        dup = next((r for r in action_rows(first_action) if r['id'] == dup_id), {})
+        record('duplicate_row_ignored', begun is not None and second is None and dup.get('outcome') == 'duplicate',
+               duplicate_row=dup)
+
+        # 9. Inventory failure: with no free bag slot the mage refuses before opening a trade.
+        time.sleep(6)
+        drain_all()
+        gm('.save', 2.5)
+        conn, cur = db()
+        cur.execute('SELECT COUNT(*) AS n FROM character_inventory WHERE guid=%s AND bag=0 AND slot BETWEEN 23 AND 38',
+                    (PLAYER[0],))
+        free = 16 - cur.fetchone()['n']
+        cur.execute('SELECT COUNT(*) AS n FROM character_inventory WHERE guid=%s AND bag=0 AND slot BETWEEN 19 AND 22',
+                    (PLAYER[0],))
+        bags = cur.fetchone()['n']
+        conn.close()
+        for _ in range(free if not bags else 0):
+            gm(f'.additem {FILLER} 20', 1)  # a full stack per free slot
+        client.say(wow.CHAT_WHISPER, 'Got any water?', MAGE[1])
+        reply, _ = client.wait_chat(whisper_from(MAGE, 'bags are full'), 60)
+        trade, _ = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_BEGIN, 3)
+        record('bags_full_refused', not bags and reply is not None and trade is None,
+               filled_slots=free, reply=reply and reply['text'])
+    except Exception as exc:
+        results['error'] = f'{type(exc).__name__}: {exc}'
+        print('ERROR', results['error'], flush=True)
+    finally:
+        if client:
+            client.close()
+        time.sleep(3)
+        rows = []
+        try:
+            rows = action_rows(first_action)
+        except Exception as exc:
+            rows = [{'error': str(exc)}]
+        stack.stop_all()
+        conf.write_text(original_conf, encoding='utf-8')
+    out = stack.logs / 'actions_result.json'
+    out.write_text(json.dumps({'results': results, 'action_rows': rows}, indent=2, default=str), encoding='utf-8')
+    print('action rows:')
+    for row in rows:
+        print('  ', row)
+    print('report:', out)
+
+
+if __name__ == '__main__':
+    main()

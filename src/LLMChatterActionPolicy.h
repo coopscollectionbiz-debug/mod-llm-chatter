@@ -116,6 +116,7 @@ enum class Outcome : uint8_t
     ConjureFailed,
     TooFarToTrade,
     RequesterTrading,
+    RequesterBagsFull,
     TradeRefused,
     TradeOpened,      // progress notice, not terminal
     Delivered,
@@ -147,6 +148,7 @@ inline char const* OutcomeId(Outcome o)
         case Outcome::ConjureFailed: return "conjure_failed";
         case Outcome::TooFarToTrade: return "too_far_to_trade";
         case Outcome::RequesterTrading: return "requester_trading";
+        case Outcome::RequesterBagsFull: return "requester_bags_full";
         case Outcome::TradeRefused: return "trade_refused";
         case Outcome::TradeOpened: return "trade_opened";
         case Outcome::Delivered: return "delivered";
@@ -183,6 +185,7 @@ inline char const* OutcomeReply(Outcome o, Supplies supplies)
         case Outcome::ConjureFailed: return "I couldn't conjure that right now.";
         case Outcome::TooFarToTrade: return "Come closer so I can trade with you, then ask again.";
         case Outcome::RequesterTrading: return "You're already in a trade, ask again when it's done.";
+        case Outcome::RequesterBagsFull: return "Your bags are full, make some room and ask again.";
         case Outcome::TradeRefused: return "I couldn't open a trade with you.";
         case Outcome::TradeOpened:
             if (supplies == Supplies::Both)

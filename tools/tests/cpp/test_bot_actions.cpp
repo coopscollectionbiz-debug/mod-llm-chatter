@@ -148,6 +148,10 @@ static void TradeEnd()
     CHECK(std::strcmp(OutcomeReply(Outcome::TradeOpened, Supplies::Both),
         "Opening a trade with food and water.") == 0);
     CHECK(OutcomeReply(Outcome::TradeCanceled, Supplies::Water) != nullptr);
+    // Inventory failure is reported before any window opens.
+    CHECK(std::strcmp(OutcomeId(Outcome::RequesterBagsFull), "requester_bags_full") == 0);
+    CHECK(OutcomeReply(Outcome::RequesterBagsFull, Supplies::Both) != nullptr);
+    CHECK(!IsSuccess(Outcome::RequesterBagsFull));
     CHECK(IsSuccess(Outcome::Delivered) && !IsSuccess(Outcome::TradeCanceled));
 }
 

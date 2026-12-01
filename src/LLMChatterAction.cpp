@@ -329,6 +329,21 @@ bool StepOpenTrade(RunningAction& action, Player* bot, Player* requester)
     if (bot->GetMapId() != requester->GetMapId() || !bot->IsWithinDistInMap(requester, TRADE_DISTANCE))
         return Finish(action, Outcome::TooFarToTrade);
 
+    // The same storage check the core trade runs on accept: refuse up front
+    // instead of opening a window the requester can never complete.
+    std::array<Item*, TRADE_SLOT_TRADED_COUNT> offer{};
+    int offered = 0;
+    for (SupplyLine const& line : action.lines)
+    {
+        Item* item = bot->GetItemByGuid(line.itemGuid);
+        if (!item || item->IsInTrade())
+            return Finish(action, Outcome::ConjureFailed);
+        offer[offered++] = item;
+    }
+    uint32 limitedEntry = 0;
+    if (requester->CanStoreItems(offer.data(), offered, &limitedEntry) != EQUIP_ERR_OK)
+        return Finish(action, Outcome::RequesterBagsFull);
+
     for (SupplyLine& line : action.lines)
         line.trade.countBefore = requester->GetItemCount(line.entry);
 

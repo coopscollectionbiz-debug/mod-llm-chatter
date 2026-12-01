@@ -46,6 +46,27 @@ class FixtureHandler(BaseHTTPRequestHandler):
                                            "code": "unsupported_parameter"}})
             return
         text = " ".join(str(message.get("content", "")) for message in request["messages"]).casefold()
+        if "you classify one private whisper" in text:
+            # Bot-action intent classifier: a deterministic stand-in keyed on the quoted whisper.
+            whisper = text.rsplit("whisper:", 1)[-1]
+            food = any(w in whisper for w in ("food", "bread", "eat"))
+            water = any(w in whisper for w in ("water", "drink"))
+            if any(w in whisper for w in ("top me off", "heal me")):
+                intent = {"intent": "heal_requester", "supplies": "none"}
+            elif food or water:
+                intent = {"intent": "provide_supplies",
+                          "supplies": "both" if food and water else "food" if food else "water"}
+            else:
+                intent = {"intent": "none", "supplies": "none"}
+            print("action_intent", intent["intent"], intent["supplies"], flush=True)
+            self.send_json(200, {
+                "id": "chatcmpl-staging", "object": "chat.completion", "created": int(time.time()),
+                "model": model or "staging-fixture",
+                "choices": [{"index": 0, "finish_reason": "stop",
+                             "message": {"role": "assistant", "content": json.dumps(intent)}}],
+                "usage": {"prompt_tokens": 1, "completion_tokens": 1, "total_tokens": 2},
+            })
+            return
         # Prompts quote earlier turns, so the fixture keys off the keyword that
         # appears LAST (the current turn), not the first one in the transcript.
         fixtures = {

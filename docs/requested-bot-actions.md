@@ -32,7 +32,7 @@ worldserver (WorldScript::OnUpdate, world thread between map updates)
 
 **Intent recognition** (`tools/chatter_actions.py`):
 
-1. *Lexical gate.* The model is never called when the whisper has no heal/food/water words, when those words appear only inside a quotation, when it is a status statement ("I've got water, thanks", "I'm full"), or when it is neither a question nor a request ("lol imagine asking a priest to top you off").
+1. *Lexical gate.* The model is never called when the whisper has no heal/food/water words, when those words appear only inside a quotation, when it is a status statement ("I've got water, thanks", "I'm full"), when the player offers the bot something ("want some water?", "you need a heal?"), or when it is neither a question, a request opening ("can", "got any", "need"…) nor a request ending in "pls"/"please" ("lol imagine asking a priest to top you off").
 2. *Classifier.* `quick_llm_analyze`, label `bot_action_intent` (a `system` surface), 40 tokens, strict JSON.
 3. *Reconcile.* The model's answer only stands if the whisper's own words support it. "both" narrows to the item that was actually named, and a request with no item named is dropped. A heal aimed at someone else ("heal the tank") does not count, and neither does an intent that doesn't match the words used. If the output is malformed or unknown, or the provider fails, nothing happens.
 
@@ -48,8 +48,9 @@ worldserver (WorldScript::OnUpdate, world thread between map updates)
 | Heal: no heal could start for 2.5 s (OOM, silenced), cast budget or deadline reached | `cannot_cast` or `heal_stopped` reply |
 | Supplies: not a mage | "I can't conjure food or water." |
 | Supplies: random bot while `AiPlayerbot.EnableRandomBotTrading = 0` | "I'm not able to trade right now." (checked before conjuring) |
-| Supplies: two conjure attempts per item failed (bags full, OOM, combat) or 20 s passed | `conjure_failed` reply |
+| Supplies: two conjure attempts per item failed (mage's bags full, OOM, combat) or 20 s passed | `conjure_failed` reply |
 | Supplies: requester already trading / bot trading someone else / beyond trade distance | reply before any trade is opened |
+| Supplies: requester's bags cannot hold the offered stacks (`Player::CanStoreItems`, the check the core trade runs on accept) | "Your bags are full, make some room and ask again." before any trade is opened |
 | Supplies: core trade handler refused (stunned, dead, combat, etc.) | `trade_refused` reply |
 | Trade left open past `TradeTimeoutSeconds` | bot cancels it, "Canceled the trade since it sat open too long." |
 
@@ -73,6 +74,9 @@ The existing spell-cast chatter suppression (`HandleGroupPlayerSpellCastImpl` re
 | `data/sql/characters/updates/20261201_bot_action_requests.sql` | new `llm_chatter_bot_actions` table (idempotent) |
 | `conf/mod_llm_chatter.conf.dist` | documented keys, default off |
 | `tools/tests/test_bot_actions.py`, `tools/tests/cpp/test_bot_actions.cpp` | new tests |
+| `tools/tests/fixtures/action_intents.json`, `tools/tests/integration/action_intent_eval.py` | phrase corpus (70 whispers, 16 held out) and the paid real-model classifier eval |
+| `tools/tests/integration/staging_actions_e2e.py` | staging end-to-end scenarios (headless client, fake provider) |
+| `tools/tests/integration/wow_headless_client.py`, `tools/tests/fake_chat_provider.py` | client: self-selection, trade window, heal log; provider: deterministic classifier answers |
 
 ## Enabling
 
@@ -113,15 +117,41 @@ FROM llm_chatter_bot_actions ORDER BY id DESC LIMIT 10;
 
 ## Verified so far
 
-- `python -m pytest tools/tests` (excluding `integration/`): 804 passed, 4 skipped. That includes the 36 new tests in `test_bot_actions.py`, and `tools/tests/cpp/test_bot_actions.cpp` was compiled with MSVC (`/W4 /WX`) and run.
-- `LLMChatterAction.cpp`, `LLMChatterWorld.cpp`, `LLMChatterConfig.cpp`: `-fsyntax-only -Wall -Wextra` with the production `release1.2.3` GCC 15 flags (WSL `Release1-Build`). The checkout's mod-llm-chatter and mod-playerbots headers were substituted in. The new code produced no warnings.
-- `apps/codestyle/codestyle-cpp.py`: no findings in the new files.
+**Unit and contract tests.** `python -m pytest tools/tests` (excluding `integration/`) on `codex/bot-actions`: 1379 passed, 6 skipped. `tools/tests/cpp/test_bot_actions.cpp` compiles with MSVC (`/W4 /WX`) and runs.
 
-**Not yet verified.** Nothing above was run against a live realm, so all 13 in-game steps are still open. That includes a link of the full worldserver, actual HP gain, items landing in bags after an accepted trade, and no transfer after a cancel. Three behaviors in particular are unconfirmed:
+**Compile checks.**
+- The changed C++ files pass `-fsyntax-only -Wall -Wextra` with the production GCC 15 flags against the 2.0 headers.
+- The full Windows worldserver links, both in the shared `C:\Build` and in the staging build.
+- `apps/codestyle/codestyle-cpp.py` reports no findings in the new files.
 
-- Whether the 3.3.5 client opens the trade window before the bot places items 750 ms after initiating. Step 4 confirms it.
-- Whether Playerbots' own whisper handling also responds to these phrases, which would show up as a second reply.
-- What the requester gets when the mage's highest conjure rank is above their level. Conjuring uses the mage's rank, but existing stacks the requester can use are preferred.
+**Real-model classifier eval** (`action_intent_eval.py`, `gpt-6-luna`, the production quick-classifier default; 70 phrases × 3 runs):
+- 70/70 on every run, with no false actions and no run-to-run differences.
+- The first pass found three real requests the gate blocked ("mind patching me up?", "drinks pls", "food and water please"), plus one model mistake on an offer ("want some water?"). All four were fixed and covered by unit tests.
+- Latency was p50 1.6 s and p95 7.9 s. One request out of 210 hit the 15 s client timeout, which counted as "no action".
+
+**Staging end-to-end** (`staging_actions_e2e.py` on `C:\WHE-Staging\Chatter2`, run 4, all 10 scenarios pass):
+- The run used a staging worldserver built from this branch, a disposable database, the deterministic fake provider, and a headless 3.3.5a client.
+- Pass/fail is judged from game packets, saved bag counts, and the `llm_chatter_bot_actions` rows.
+
+| Scenario | Game-side result |
+|---|---|
+| Heal while injured (paladin with `co +heal`) | Flash of Light landed on the player (`SMSG_SPELLHEALLOG`, 169 effective); "There, you're topped off."; `topped_off` |
+| Same request at full health | no heal packet; "You're already at full health."; `already_full` |
+| Heal request to the mage | "I'm not set up to heal right now."; `not_healer`; no cast |
+| "I've got water, thanks" | no trade, no row |
+| "Got any water?", accepted | conjured, window held only water (2288 ×20); player's bags +20; "Opening a trade with water." then "Enjoy!"; `delivered` |
+| "Can I get food?", canceled | window held only food (1113 ×18); bags +0; "No problem, the trade's canceled."; `trade_canceled` |
+| "Could I get food and water?", accepted | both in the window; bags +18 food and +20 water; `delivered` |
+| Duplicate row injected while a request runs | one trade only; the extra row recorded `duplicate` |
+| Backpack full, "Got any water?" | "Your bags are full, make some room and ask again."; no trade opened; `requester_bags_full` |
+
+Earlier staging runs found the bags-full gap. With a full backpack, the core refused the bot's accept without telling the player, and the trade sat until it timed out. The mage now refuses before opening the window. The same runs showed that a healer of the other faction never receives the whisper (by design), and that a bot without a heal strategy is refused as `not_healer`.
+
+**Still open:**
+- The live heal was a single cast topping off a small deficit. The reassess-after-each-cast loop over several casts is covered by unit tests only.
+- The headless client opens the trade window itself (`CMSG_BEGIN_TRADE`). A real 3.3.5 client should do the same, but steps 4–6 below should still be checked once in a real client.
+- No second reply from Playerbots' own whisper handling showed up in the heal scenarios. The supply scenarios were not checked for one.
+- Not tested: a mage whose conjure rank is above the requester's level, and steps 3, 10, 12 and 13 of the in-game table.
 
 ## Follow-on backlog
 

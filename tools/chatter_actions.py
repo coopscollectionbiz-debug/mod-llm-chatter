@@ -44,7 +44,7 @@ class ActionIntent:
 NO_ACTION = ActionIntent()
 
 _HEAL = re.compile(
-    r"\b(heals?|healing|top(?:ped)?\s+(?:me\s+)?(?:off|up)|top\s+me|patch\s+me\s+up|fix\s+me\s+up"
+    r"\b(heals?|healing|top(?:ped)?\s+(?:me\s+)?(?:off|up)|top\s+me|patch(?:ing)?\s+me\s+up|fix(?:ing)?\s+me\s+up"
     r"|(?:my\s+)?(?:hp|health))\b")
 _FOOD = re.compile(r"\b(food|eat|eats|bread|biscuits?|muffins?|cakes?|strudels?|snacks?|grub|rolls?)\b")
 _WATER = re.compile(r"\b(water|waters|drinks?|thirsty)\b")
@@ -54,6 +54,10 @@ _STATUS = re.compile(
     r"^(?:i(?:'ve| have)\s+(?:got|already)|i\s+(?:already|got|have)\b|i'm\s+(?:good|fine|full|set|ok)"
     r"|im\s+(?:good|fine|full|set)|no\s+(?:need|thanks)|nah\b|got\s+(?:it|some|plenty)\b"
     r"|(?:already|still)\s+(?:have|got)\b)")
+# The speaker offering the bot something ("want some water?", "you need food?").
+_OFFER = re.compile(
+    r"^(?:(?:hey|yo|so)[\s,]+)?(?:do\s+)?(?:(?:you|u)\s+)?(?:want|wanna|(?<=you )need|(?<=u )need)\s+"
+    r"(?:(?:some|any|a|an|more|extra|my)\s+)?(?:food|water|drinks?|bread|heals?|healing)\b")
 _REQUEST_LEAD = re.compile(
     r"^(?:(?:hey|yo|hi|oi|ok|okay|so)[\s,]+)?(?:pl(?:ea)?se?|pls|plz|can|could|would|will|may|mind|got|any"
     r"|need|i\s+need|i\s+could\s+use|i'd\s+(?:like|love)|gimme|give|toss|throw|hook|spare|heal|top|patch"
@@ -62,6 +66,8 @@ _REQUEST_LEAD = re.compile(
 _HEAL_OTHER = re.compile(
     r"\b(?:heal|top\s+off|top\s+up|patch\s+up)\s+(?!(?:me|myself|pls|plz|please|now|real|quick|up|a\s+bit"
     r"|again|off|when)\b)[a-z]")
+# "drinks pls", "food and water please": a bare ask ending in a politeness word.
+_POLITE_TAIL = re.compile(r"\b(?:pls|plz|please|ty|thx)\s*[.!]*$")
 _QUOTED = re.compile(r"\"[^\"]*\"|“[^”]*”|'[^']{6,}'")
 
 
@@ -95,7 +101,9 @@ def lexical_gate(message):
         return False, 'quoted' if quoted_cue else 'no_action_words'
     if _STATUS.match(text):
         return False, 'status_statement'
-    if '?' not in text and not _REQUEST_LEAD.match(text):
+    if _OFFER.match(text):
+        return False, 'offer_to_bot'
+    if '?' not in text and not _REQUEST_LEAD.match(text) and not _POLITE_TAIL.search(text):
         return False, 'not_a_request'
     return True, 'candidate'
 
@@ -106,6 +114,7 @@ Decide whether the player is asking the companion, right now, to do one of these
 - provide_supplies: hand the speaker conjured food and/or water (for example "got any water?", "can I get food?").
 Otherwise the intent is none. It is none when the player:
 - states what they have or don't need ("I've got water, thanks", "I'm full"),
+- offers something to the companion ("want some water?", "you need food?"),
 - talks about, quotes or jokes about a request without making one ("he kept asking 'can you top me off?'"),
 - asks for something to happen to someone else ("heal the tank"),
 - asks a general question ("do mages make food?").

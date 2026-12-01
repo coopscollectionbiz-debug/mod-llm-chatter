@@ -9,7 +9,10 @@ connected player session. It implements only what that needs:
 - world AUTH_CHALLENGE/AUTH_SESSION, ARC4 header crypto, CHAR_ENUM,
   PLAYER_LOGIN, ping and time-sync replies;
 - CMSG_MESSAGECHAT (say/party/whisper/channel), CMSG_JOIN_CHANNEL,
-  CMSG_GROUP_INVITE and SMSG_MESSAGECHAT parsing.
+  CMSG_GROUP_INVITE and SMSG_MESSAGECHAT parsing;
+- for requested bot actions: CMSG_SET_SELECTION, the trade window
+  (SMSG_TRADE_STATUS/_EXTENDED, CMSG_BEGIN_TRADE/ACCEPT_TRADE/CANCEL_TRADE)
+  and SMSG_SPELLHEALLOG (heals landing on this character).
 
 Loopback only: it refuses any host other than 127.0.0.1/localhost. The test
 account is created in the disposable auth database by the harness.
@@ -50,6 +53,14 @@ SMSG_TIME_SYNC_REQ = 0x390
 CMSG_TIME_SYNC_RESP = 0x391
 SMSG_PARTY_COMMAND_RESULT = 0x07F
 SMSG_GROUP_LIST = 0x07D
+CMSG_BEGIN_TRADE = 0x117
+CMSG_ACCEPT_TRADE = 0x11A
+CMSG_CANCEL_TRADE = 0x11C
+SMSG_TRADE_STATUS = 0x120
+SMSG_TRADE_STATUS_EXTENDED = 0x121
+CMSG_SET_SELECTION = 0x13D
+SMSG_SPELLHEALLOG = 0x150
+TRADE_BEGIN, TRADE_OPEN, TRADE_CANCELED, TRADE_ACCEPT, TRADE_COMPLETE = 1, 2, 3, 4, 8
 MSG_MOVE_TELEPORT_ACK = 0x0C7   # near teleport (GM .go): the server waits for this ack
 
 CHAT_SAY, CHAT_PARTY, CHAT_WHISPER, CHAT_WHISPER_INFORM, CHAT_CHANNEL = 0x01, 0x02, 0x07, 0x09, 0x11
@@ -207,6 +218,8 @@ class WorldClient:
         self.log = log or (lambda *_: None)
         self.ping_seq = 0
         self.language = LANG_COMMON
+        self.trade = queue.Queue()   # ('status', code) / ('items', trader_side, [(slot, entry, count)])
+        self.heals = queue.Queue()   # dicts from SMSG_SPELLHEALLOG for this character
 
     # -- framing -------------------------------------------------------
     def send(self, opcode, payload=b''):
@@ -327,8 +340,42 @@ class WorldClient:
                 self.chat.put(self._parse_chat(data))
             except (struct.error, ValueError, IndexError):
                 pass
+        elif opcode == SMSG_TRADE_STATUS:
+            self.trade.put(('status', struct.unpack_from('<I', data)[0], time.time()))
+        elif opcode == SMSG_TRADE_STATUS_EXTENDED:
+            self.trade.put(('items', data[0] == 1, self._parse_trade_items(data), time.time()))
+        elif opcode == SMSG_SPELLHEALLOG:
+            target, pos = self._packed_guid(data, 0)
+            caster, pos = self._packed_guid(data, pos)
+            spell, amount, overheal, absorb = struct.unpack_from('<IIII', data, pos)
+            if target == self.guid:
+                self.heals.put({'caster': caster, 'spell': spell, 'amount': amount, 'overheal': overheal,
+                                'effective': amount - overheal, 'at': time.time()})
         elif opcode in (SMSG_GROUP_INVITE, SMSG_PARTY_COMMAND_RESULT, SMSG_GROUP_LIST, SMSG_CHANNEL_NOTIFY):
             self.events.put((opcode, data))
+
+    @staticmethod
+    def _packed_guid(data, pos):
+        mask = data[pos]
+        pos += 1
+        value = 0
+        for bit in range(8):
+            if mask & (1 << bit):
+                value |= data[pos] << (8 * bit)
+                pos += 1
+        return value, pos
+
+    @staticmethod
+    def _parse_trade_items(data):
+        # WorldSession::SendUpdateTrade: header (1+5*4), then per slot uint8 + 18 uint32.
+        pos, items = 1 + 4 * 5, []
+        while pos + 1 + 72 <= len(data):
+            slot = data[pos]
+            entry, _display, count = struct.unpack_from('<III', data, pos + 1)
+            if entry:
+                items.append((slot, entry, count))
+            pos += 1 + 72
+        return items
 
     @staticmethod
     def _parse_chat(data):
@@ -383,6 +430,43 @@ class WorldClient:
 
     def raid_convert(self):
         self.send(CMSG_GROUP_RAID_CONVERT)
+
+    def select(self, guid):
+        self.send(CMSG_SET_SELECTION, struct.pack('<Q', guid))
+
+    def begin_trade(self):
+        self.send(CMSG_BEGIN_TRADE)
+
+    def accept_trade(self):
+        self.send(CMSG_ACCEPT_TRADE, struct.pack('<I', 0))
+
+    def cancel_trade(self):
+        self.send(CMSG_CANCEL_TRADE)
+
+    @staticmethod
+    def _wait(source, predicate, timeout):
+        end = time.time() + timeout
+        seen = []
+        while time.time() < end:
+            try:
+                item = source.get(timeout=max(0.05, end - time.time()))
+            except queue.Empty:
+                break
+            seen.append(item)
+            if predicate(item):
+                return item, seen
+        return None, seen
+
+    def wait_trade(self, predicate, timeout):
+        return self._wait(self.trade, predicate, timeout)
+
+    def take_heals(self):
+        heals = []
+        while True:
+            try:
+                heals.append(self.heals.get_nowait())
+            except queue.Empty:
+                return heals
 
     def wait_chat(self, predicate, timeout):
         """First chat line matching ``predicate`` within ``timeout`` seconds, else None."""
