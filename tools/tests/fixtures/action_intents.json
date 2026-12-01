@@ -438,6 +438,101 @@
    "group": true,
    "text": "did anyone bring water for the raid?",
    "expect": "none"
+  },
+  {
+   "id": "st01",
+   "text": "can I get a healthstone?",
+   "expect": "provide_healthstone"
+  },
+  {
+   "id": "st02",
+   "text": "cookie pls",
+   "expect": "provide_healthstone"
+  },
+  {
+   "id": "st03",
+   "text": "any warlock got a healthstone for me?",
+   "expect": "provide_healthstone"
+  },
+  {
+   "id": "st04",
+   "text": "need a healthstone",
+   "expect": "provide_healthstone"
+  },
+  {
+   "id": "st05",
+   "text": "could you make me a cookie?",
+   "expect": "provide_healthstone"
+  },
+  {
+   "id": "stn01",
+   "text": "I already have a healthstone",
+   "expect": "none"
+  },
+  {
+   "id": "stn02",
+   "text": "want a healthstone?",
+   "expect": "none"
+  },
+  {
+   "id": "stn03",
+   "text": "healthstones are op in arena",
+   "expect": "none"
+  },
+  {
+   "id": "stn04",
+   "text": "did you make healthstones for the raid?",
+   "expect": "none"
+  },
+  {
+   "id": "po01",
+   "text": "port to sw?",
+   "expect": "open_portal:stormwind"
+  },
+  {
+   "id": "po02",
+   "text": "can I get a portal to Dalaran?",
+   "expect": "open_portal:dalaran"
+  },
+  {
+   "id": "po03",
+   "text": "port to IF pls",
+   "expect": "open_portal:ironforge"
+  },
+  {
+   "id": "po04",
+   "text": "any mage able to port me to shatt?",
+   "expect": "open_portal:shattrath"
+  },
+  {
+   "id": "po05",
+   "text": "portal?",
+   "expect": "open_portal:none"
+  },
+  {
+   "id": "po06",
+   "text": "could you open a portal to Stormwind for me",
+   "expect": "open_portal:stormwind"
+  },
+  {
+   "id": "pon01",
+   "text": "the portal to dal is in the tower",
+   "expect": "none"
+  },
+  {
+   "id": "pon02",
+   "text": "what if we port later",
+   "expect": "none"
+  },
+  {
+   "id": "pon03",
+   "text": "I'll just hearth to sw",
+   "expect": "none"
+  },
+  {
+   "id": "pon04",
+   "text": "do mages get a portal to theramore?",
+   "expect": "none"
   }
  ]
 }

@@ -129,7 +129,7 @@ def test_stored_row_holds_only_typed_fields():
                                   action=actions.ActionIntent('provide_supplies', 'water', 'model'), config={})
     sql, params = cursor.execute.call_args.args
     assert stored and 'INSERT IGNORE INTO llm_chatter_bot_actions' in sql
-    assert params == (300, 11, 21, b'whisper:1:11:21', 'whisper', 'provide_supplies', 'water', 15)
+    assert params == (300, 11, 21, b'whisper:1:11:21', 'whisper', 'provide_supplies', 'water', '', 15)
     cursor.rowcount = 0  # the same whisper event again
     assert not actions.queue_action(db, event_id=300, requester_guid=11, bot_guid=21, audience='whisper:1:11:21',
                                     action=actions.ActionIntent('provide_supplies', 'water'), config={})
@@ -262,7 +262,8 @@ def test_start_rechecks_eligibility_and_trading_rules_before_any_effect():
 def test_trusted_code_owns_spells_items_and_trades():
     text = _executor()
     # The row's columns are the only request data read from the database.
-    assert 'SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel FROM llm_chatter_bot_actions' in text
+    assert ('SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel, destination '
+            'FROM llm_chatter_bot_actions') in text
     holds = _function(text, 'bool AudienceHolds(')
     for binding in ('WhisperReactiveAudience(requester, bot)', 'ReactiveProcessEpochId()', 'group->GetGUID()'):
         assert binding in holds, binding
@@ -443,3 +444,91 @@ def test_replies_go_back_where_the_request_was_made():
     for send in ('bot->Whisper(', 'SendPartyMessageInstant(', 'bot->Say('):
         assert send in reply, send
     assert reply.index('AudienceHolds(') < reply.index('bot->Whisper(')
+
+
+# ---------------------------------------------------------------------------
+# Healthstones and portals
+# ---------------------------------------------------------------------------
+
+def portal(city):
+    return json.dumps({'intent': 'open_portal', 'supplies': 'none', 'destination': city})
+
+
+STONE = '{"intent": "provide_healthstone", "supplies": "none"}'
+
+
+@pytest.mark.parametrize('message, reply, intent, destination', [
+    ('can I get a healthstone?', STONE, 'provide_healthstone', 'none'),
+    ('cookie pls', STONE, 'provide_healthstone', 'none'),
+    ('port to sw?', portal('stormwind'), 'open_portal', 'stormwind'),
+    ('can I get a portal to Dal?', portal('dalaran'), 'open_portal', 'dalaran'),
+    ('port to IF pls', portal('ironforge'), 'open_portal', 'ironforge'),
+    ('any chance of a port to shatt', portal('shattrath'), 'open_portal', 'shattrath'),
+    ('portal?', portal('none'), 'open_portal', 'none'),
+])
+def test_healthstone_and_portal_requests(message, reply, intent, destination):
+    result, _ = classify(message, reply)
+    assert (result.intent, result.destination) == (intent, destination)
+
+
+def test_the_city_comes_from_the_words_not_the_model():
+    assert classify('port to sw?', portal('dalaran'))[0].destination == 'stormwind'
+    assert classify('portal pls', portal('orgrimmar'))[0].destination == 'none'
+    # Two cities named: ask instead of guessing.
+    assert classify('port to sw or dal?', portal('stormwind'))[0].destination == 'none'
+    # A model naming a city that does not exist never reaches the row.
+    assert classify('portal to narnia?', portal('narnia'))[0].destination == 'none'
+
+
+@pytest.mark.parametrize('message', [
+    'want a healthstone?', 'I have a healthstone', "I've got a cookie, thanks", 'what if we port later',
+    'support pls', 'he said "port to sw?" lol',
+])
+def test_stone_and_portal_non_requests_never_reach_the_model(message):
+    result, model = classify(message, portal('stormwind'))
+    assert not result.is_action
+    model.assert_not_called()
+
+
+def test_model_cannot_swap_a_stone_for_a_portal():
+    assert not classify('can I get a healthstone?', portal('stormwind'))[0].is_action
+    assert not classify('port to sw?', STONE)[0].is_action
+
+
+def test_stones_go_to_warlocks_and_portals_to_mages():
+    lock = dict(bot_guid=23, bot_name='Morv', **{'class': 9}, healer=False)
+    bots = BOTS + [lock]
+    assert actions.choose_bot(actions.ActionIntent('provide_healthstone'), bots)['bot_name'] == 'Morv'
+    assert actions.choose_bot(actions.ActionIntent('open_portal', destination='stormwind'), bots)['bot_name'] == 'Vex'
+    assert actions.choose_bot(actions.ActionIntent('provide_healthstone'), BOTS) is None
+
+
+def test_portal_row_stores_the_destination():
+    db = MagicMock()
+    cursor = db.cursor.return_value.__enter__.return_value
+    cursor.rowcount = 1
+    actions.queue_action(db, event_id=500, requester_guid=11, bot_guid=22, audience='whisper:1:11:22',
+                         action=actions.ActionIntent('open_portal', 'none', 'model', 'stormwind'), config={})
+    assert cursor.execute.call_args.args[1][7] == 'stormwind'
+    actions.queue_action(db, event_id=501, requester_guid=11, bot_guid=22, audience='whisper:1:11:22',
+                         action=actions.ActionIntent('open_portal', 'none', 'model', 'none'), config={})
+    assert cursor.execute.call_args.args[1][7] == ''
+
+
+def test_portal_and_stone_execution_stays_in_trusted_code():
+    text = _executor()
+    portal_step = _function(text, 'bool StepPortal(')
+    cast = portal_step.index('ai->CastSpell(spell, bot)')
+    for guard in ('Outcome::PortalWhere', 'Outcome::PortalWrongFaction', 'HasSpell(spell)', 'IsInCombat()',
+                  'Outcome::PortalTooFar', 'CanCastSpell(spell, bot)'):
+        assert portal_step.index(guard) < cast, guard
+    # Success only when the portal object exists after the cast.
+    assert 'FindOwnPortal(bot, spell)' in portal_step
+    finder = _function(text, 'GameObject* FindOwnPortal(')
+    for check in ('SPELL_EFFECT_TRANS_DOOR', 'GetOwnerGUID() == bot->GetGUID()', 'GetSpellId() == spell'):
+        assert check in finder, check
+    policy = (SRC / 'LLMChatterActionPolicy.h').read_text(encoding='utf-8')
+    assert 'inline uint32_t PortalSpellFor(' in policy and 'inline bool IsHealthstoneEntry(' in policy
+    assert '"create healthstone"' in _function(text, 'char const* CreateActionFor(')
+    open_trade = _function(text, 'bool StepOpenTrade(')
+    assert 'EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED' in open_trade

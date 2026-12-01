@@ -182,6 +182,39 @@ static void BotSideAccept()
     CHECK(!ShouldAcceptForBot(t));
 }
 
+static void StonesAndPortals()
+{
+    CHECK(ParseIntent("provide_healthstone") == Intent::ProvideHealthstone);
+    CHECK(ParseIntent("open_portal") == Intent::OpenPortal);
+    CHECK(IsWellFormed(Intent::OpenPortal, Supplies::None));
+    CHECK(!IsWellFormed(Intent::ProvideHealthstone, Supplies::Water));
+    CHECK(CanServe(Intent::ProvideHealthstone, CLASS_ID_WARLOCK, false));
+    CHECK(!CanServe(Intent::ProvideHealthstone, CLASS_ID_MAGE, false));
+    CHECK(CanServe(Intent::OpenPortal, CLASS_ID_MAGE, false));
+    CHECK(!CanServe(Intent::OpenPortal, CLASS_ID_WARLOCK, false));
+
+    CHECK(IsHealthstoneEntry(36892) && IsHealthstoneEntry(5512));
+    CHECK(!IsHealthstoneEntry(6948) && !IsHealthstoneEntry(42462)); // hearthstone, glyph
+
+    CHECK(ParseDestination("stormwind") == Destination::Stormwind);
+    CHECK(ParseDestination("thunder_bluff") == Destination::ThunderBluff);
+    CHECK(ParseDestination("") == Destination::None);
+    CHECK(ParseDestination("narnia") == Destination::None);
+    // Faction-correct spells; none across factions; shared Dalaran.
+    CHECK(PortalSpellFor(Destination::Stormwind, true) == 10059);
+    CHECK(PortalSpellFor(Destination::Stormwind, false) == 0);
+    CHECK(PortalSpellFor(Destination::Orgrimmar, false) == 11417);
+    CHECK(PortalSpellFor(Destination::Orgrimmar, true) == 0);
+    CHECK(PortalSpellFor(Destination::Shattrath, true) == 33691 && PortalSpellFor(Destination::Shattrath, false) == 35717);
+    CHECK(PortalSpellFor(Destination::Dalaran, true) == 53142 && PortalSpellFor(Destination::Dalaran, false) == 53142);
+    CHECK(PortalSpellFor(Destination::None, true) == 0);
+
+    CHECK(IsSuccess(Outcome::PortalOpened) && !IsSuccess(Outcome::PortalNoRunes));
+    CHECK(OutcomeReply(Outcome::PortalWhere, Supplies::None) != nullptr);
+    CHECK(OutcomeReply(Outcome::RequesterHasOne, Supplies::None) != nullptr);
+    CHECK(std::strcmp(OutcomeReply(Outcome::TradeOpened, Supplies::None), "Opening a trade with a healthstone.") == 0);
+}
+
 static void DuplicateDelivery()
 {
     Registry r;
@@ -219,6 +252,7 @@ int main()
     HealLoop();
     TradeEnd();
     BotSideAccept();
+    StonesAndPortals();
     DuplicateDelivery();
     if (failures)
     {

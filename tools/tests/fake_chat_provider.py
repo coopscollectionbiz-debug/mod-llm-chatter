@@ -53,6 +53,11 @@ class FixtureHandler(BaseHTTPRequestHandler):
             water = any(w in whisper for w in ("water", "drink"))
             if any(w in whisper for w in ("top me off", "heal me")):
                 intent = {"intent": "heal_requester", "supplies": "none"}
+            elif any(w in whisper for w in ("healthstone", "cookie")):
+                intent = {"intent": "provide_healthstone", "supplies": "none"}
+            elif any(w in whisper for w in ("portal", "port ")):
+                city = next((c for c in ("stormwind", "ironforge", "dalaran") if c in whisper), "none")
+                intent = {"intent": "open_portal", "supplies": "none", "destination": city}
             elif food or water:
                 intent = {"intent": "provide_supplies",
                           "supplies": "both" if food and water else "food" if food else "water"}

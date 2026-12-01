@@ -1,9 +1,25 @@
 # Requested bot actions
 
-A real player can ask a playerbot in their group to do something, by whisper, in party chat, or in /say. Two requests are supported:
+A real player can ask a playerbot in their group to do something, by whisper, in party chat, or in /say. Four requests are supported:
 
 - **Heal the requester.** "can you top me off?" to a healer bot. The bot heals the speaker toward full health with Playerbots' own heal spells and stops when the speaker is full, the request expires, or the request stops being valid. If the speaker is already full, it casts nothing.
 - **Mage supplies.** "got any water?", "can I get food?", "could I get food and water?" to a mage bot. The mage uses conjured stacks it already carries, or conjures them through Playerbots' `conjure food` / `conjure water` actions. It then opens a normal trade window holding exactly the requested items. The player accepts or cancels the trade.
+- **Warlock healthstone.** "can I get a healthstone?", "cookie pls" to a warlock bot.
+  - The warlock uses a healthstone it already carries, or makes one with Playerbots' `create healthstone` action (highest rank; needs a Soul Shard).
+  - It then trades it like mage supplies.
+  - Healthstones have item limit category 3 (one per player), so a second request gets "You can only carry one of those." before any trade opens.
+- **Mage portal.** "port to sw?", "can I get a portal to Dal?" to a mage bot.
+  - The city must be named in the line. Players' shorthand counts: SW, IF ("to IF"), Darn, Exo, Org, UC, TB, SMC, Shatt, Dal.
+  - The model can never choose a city the player didn't name; with none or two named, the mage asks "Where do you want a portal to?".
+  - `PortalSpellFor` (trusted code) maps the city to the faction's portal spell: Alliance 10059/11416/11419/32266/49360/33691, Horde 11417/11418/11420/32267/49361/35717, Dalaran 53142 for both.
+  - The mage refuses before casting if:
+    - the city has no portal for its faction ("I can't open a portal there.")
+    - it hasn't learned the spell
+    - it's in combat
+    - it's more than 40 yd from the requester
+  - It casts through `PlayerbotAI::CastSpell`. Rune of Portals (17032) is checked by the cast itself; a failed cast with no runes says "I'm out of Runes of Portals.".
+  - It reports "Portal to Stormwind is up." only after finding the portal object it created. The core sets the owner and spell id on portal objects but never adds them to the caster's object list, so the executor matches the spell's `SPELL_EFFECT_TRANS_DOOR` object entry, owner and spell id nearby.
+  - The player clicks the portal.
 
 The feature is off by default (`LLMChatter.Actions.Enable = 0`). With it off, whispers, party chat and /say behave exactly as before.
 
@@ -12,7 +28,7 @@ The feature is off by default (`LLMChatter.Actions.Enable = 0`). With it off, wh
 | Channel | Who can act | Which bot | Bot answers in |
 |---|---|---|---|
 | Whisper | the whispered bot | the whispered bot | whisper |
-| Party chat | bots in the speaker's group (the party event's eligible bots) | the bot named in the line ("Ash, top me off", "@Vex got water?", or the name anywhere as a word); otherwise a heal goes to a bot in the healer role (else a healing class) and supplies go to a mage | party chat |
+| Party chat | bots in the speaker's group (the party event's eligible bots) | the bot named in the line ("Ash, top me off", "@Vex got water?", or the name anywhere as a word); otherwise a heal goes to a bot in the healer role (else a healing class), food/water and portals to a mage, healthstones to a warlock | party chat |
 | /say | the speaker's grouped bots within /say range (`CONFIG_LISTEN_RANGE_SAY`) | same rule as party, nearest first | /say |
 
 - Group-wide asks count as requests: "anyone got water?", "can someone heal me?". If no bot in the group can serve one, nothing acts and the line stays ordinary conversation.
@@ -154,7 +170,7 @@ FROM llm_chatter_bot_actions ORDER BY id DESC LIMIT 10;
 - The first pass found three real requests the gate blocked ("mind patching me up?", "drinks pls", "food and water please"), plus one model mistake on an offer ("want some water?"). All four were fixed and covered by unit tests.
 - Latency was p50 1.6 s and p95 7.9 s. One request out of 210 hit the 15 s client timeout, which counted as "no action".
 
-**Staging end-to-end** (`staging_actions_e2e.py` on `C:\WHE-Staging\Chatter2`, run 8, all 16 scenarios pass):
+**Staging end-to-end** (`staging_actions_e2e.py` on `C:\WHE-Staging\Chatter2`, run 10, all 22 scenarios pass):
 - The run used a staging worldserver built from this branch, a disposable database, the deterministic fake provider, and a headless 3.3.5a client.
 - Pass/fail is judged from game packets, saved bag counts, and the `llm_chatter_bot_actions` rows.
 
@@ -174,6 +190,12 @@ FROM llm_chatter_bot_actions ORDER BY id DESC LIMIT 10;
 | /say: "Auctioneer, can I get food?" | bags +18 food; "Enjoy!" in /say |
 | /say: "can you top me off?" (no name) | heal landed; reply in /say |
 | Rows carry their channel | `whisper`, `party` and `say` all present |
+| Warlock: "can I get a healthstone?", accepted | Fel Healthstone (36892) made and traded; bags +1; "Opening a trade with a healthstone." then "Enjoy!" |
+| Warlock: "cookie pls" while holding one | "You can only carry one of those."; no trade; `requester_has_one` |
+| Party: "port to sw?" | mage cast Portal: Stormwind; its portal object found; "Portal to Stormwind is up." in party; `portal_opened` |
+| Whisper: "portal?" | "Where do you want a portal to?"; `portal_where` |
+| Whisper: "port to org?" (Alliance mage) | "I can't open a portal there."; `portal_wrong_faction` |
+| /say: "Auctioneer, can I get a healthstone?" (mage) | "I can't make healthstones."; `not_warlock` |
 | Backpack and bag full, "Got any water?" | "Your bags are full, make some room and ask again."; no trade opened; `requester_bags_full` |
 
 What earlier staging runs turned up, all fixed:
@@ -189,6 +211,17 @@ Two setup lessons from the same runs:
 - The headless client opens the trade window itself (`CMSG_BEGIN_TRADE`). A real 3.3.5 client should do the same, but steps 4–6 below should still be checked once in a real client.
 - No second reply from Playerbots' own whisper handling showed up in the heal scenarios. The supply scenarios were not checked for one.
 - Not tested: a mage whose conjure rank is above the requester's level, and steps 3, 10, 12 and 13 of the in-game table.
+
+## More requests players make (candidates)
+
+| Request | Class | Source | Notes |
+|---|---|---|---|
+| Soulstone on me ("can I get a ss?") | warlock | `create soulstone` / `soulstone master` | bind to the requester instead of the master |
+| Summon ("sum me?") | warlock | Ritual of Summoning | needs two clickers and the target's accept |
+| Mage table ("drop a table") | mage | Ritual of Refreshment | group object, like a portal |
+| Unlock a lockbox | rogue | `TradeStatusExtendedAction` already picks locks in the "will not be traded" slot | trade-based |
+| Water walking / breathing / levitate | shaman / warlock / priest | spell by trusted id | buff-like |
+| Innervate | druid | `innervate` action | target the requester |
 
 ## Follow-on backlog
 

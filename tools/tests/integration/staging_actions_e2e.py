@@ -36,8 +36,15 @@ import wow_headless_client as wow  # noqa: E402
 PLAYER = base.PLAYER                      # (2004, 'Test'), warrior 61
 # Alliance like the player: whispers never cross factions. Paladin 80, no talents -> Holy (heal strategy).
 HEALER = (4006, 'Tester')
-MAGE = (2003, 'Auctioneer')               # mage on the same account (raised to 20 below)
-MAGE_LEVEL = 20
+MAGE = (2003, 'Auctioneer')               # mage on the same account (raised to 40 below for portals)
+MAGE_LEVEL = 40
+# Worgen warrior turned warlock in the disposable DB (worgen can be warlocks here).
+WARLOCK = (20015, 'Worgenf')
+# Create Healthstone r1 (Minor) and r8 (Fel); Soul Shard; Portal: Stormwind; Rune of Portals.
+WARLOCK_SPELLS = (6201, 47878)
+SOUL_SHARD, PORTAL_STORMWIND, RUNE_OF_PORTALS = 6265, 10059, 17032
+HEALTHSTONES = {5512, 19004, 19005, 5511, 19006, 19007, 5509, 19008, 19009, 5510, 19010, 19011, 9421, 19012, 19013,
+                22103, 22104, 22105, 36889, 36890, 36891, 36892, 36893, 36894}
 # Conjure Water r1/r2 and Conjure Food r1/r2 (learned at 4/10 and 6/12).
 MAGE_SPELLS = (5504, 5505, 587, 597)
 # Holy Light r1/r13 and Flash of Light r1/r9 for the paladin healer.
@@ -67,13 +74,38 @@ def prepare_characters():
             cur.execute(statement)
             if cur.with_rows:
                 cur.fetchall()
-    guids = (PLAYER[0], HEALER[0], MAGE[0])
-    cur.execute('UPDATE characters SET online=0 WHERE guid IN (%s, %s, %s)', guids)
-    cur.execute('SELECT DISTINCT guid FROM group_member WHERE memberGuid IN (%s, %s, %s)', guids)
+    guids = (PLAYER[0], HEALER[0], MAGE[0], WARLOCK[0])
+    cur.execute('UPDATE characters SET online=0 WHERE guid IN (%s, %s, %s, %s)', guids)
+    cur.execute('SELECT DISTINCT guid FROM group_member WHERE memberGuid IN (%s, %s, %s, %s)', guids)
     for row in cur.fetchall():
         cur.execute('DELETE FROM group_member WHERE guid=%s', (row['guid'],))
         cur.execute('DELETE FROM `groups` WHERE guid=%s', (row['guid'],))
     cur.execute('UPDATE characters SET level=GREATEST(level, %s) WHERE guid=%s', (MAGE_LEVEL, MAGE[0]))
+    cur.execute('UPDATE characters SET class=9 WHERE guid=%s', (WARLOCK[0],))
+    for guid, spells in ((WARLOCK[0], WARLOCK_SPELLS), (MAGE[0], (PORTAL_STORMWIND,))):
+        for spell in spells:
+            cur.execute('INSERT IGNORE INTO character_spell (guid, spell, specMask) VALUES (%s, %s, 255)', (guid, spell))
+    # Reagents: soul shards for the warlock, runes for the mage (backpack slots 23-38).
+    for owner, entry, count in ((WARLOCK[0], SOUL_SHARD, 1), (WARLOCK[0], SOUL_SHARD, 1), (WARLOCK[0], SOUL_SHARD, 1),
+                                (MAGE[0], RUNE_OF_PORTALS, 5)):
+        cur.execute("""SELECT COALESCE(SUM(ii.count), 0) AS n FROM character_inventory ci
+                       JOIN item_instance ii ON ii.guid = ci.item WHERE ci.guid=%s AND ii.itemEntry=%s""",
+                    (owner, entry))
+        if entry == SOUL_SHARD and int(cur.fetchone()['n']) >= 3:
+            continue
+        if entry != SOUL_SHARD and int(cur.fetchone()['n']) >= count:
+            continue
+        cur.execute('SELECT slot FROM character_inventory WHERE guid=%s AND bag=0 AND slot BETWEEN 23 AND 38',
+                    (owner,))
+        used = {row['slot'] for row in cur.fetchall()}
+        slot = next((slot for slot in range(23, 39) if slot not in used), None)
+        assert slot is not None, f'no backpack slot for {entry} on {owner}'
+        cur.execute('SELECT COALESCE(MAX(guid), 0) + 1 AS g FROM item_instance')
+        item_guid = cur.fetchone()['g']
+        cur.execute("""INSERT INTO item_instance (guid, itemEntry, owner_guid, count, enchantments, durability)
+                       VALUES (%s, %s, %s, %s, '', 0)""", (item_guid, entry, owner, count))
+        cur.execute('INSERT INTO character_inventory (guid, bag, slot, item) VALUES (%s, 0, %s, %s)',
+                    (owner, slot, item_guid))
     for guid, spells in ((MAGE[0], MAGE_SPELLS), (HEALER[0], HEALER_SPELLS)):
         for spell in spells:
             cur.execute('INSERT IGNORE INTO character_spell (guid, spell, specMask) VALUES (%s, %s, 255)',
@@ -169,8 +201,9 @@ def main():
         while not client.trade.empty():
             client.trade.get_nowait()
 
-    def trade_flow(name, text, accept, expect_kinds, channel='whisper'):
+    def trade_flow(name, text, accept, expect_kinds, channel='whisper', bot=MAGE):
         send, target, answer = channels[channel]
+        target = bot[1] if channel == 'whisper' else target
         drain_all()
         before = saved_counts()
         client.say(send, text, target)
@@ -180,7 +213,7 @@ def main():
             return
         client.begin_trade()
         # The notice is sent after every requested item is in the window; read the window's final state.
-        notice, _ = client.wait_chat(whisper_from(MAGE, 'opening a trade', answer), 30)
+        notice, _ = client.wait_chat(whisper_from(bot, 'opening a trade', answer), 30)
         time.sleep(1)
         seen2 = []
         while not client.trade.empty():
@@ -190,11 +223,11 @@ def main():
         if accept:
             client.accept_trade()
             done, seen3 = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_COMPLETE, 20)
-            reply, _ = client.wait_chat(whisper_from(MAGE, 'enjoy', answer), 15)
+            reply, _ = client.wait_chat(whisper_from(bot, 'enjoy', answer), 15)
         else:
             client.cancel_trade()
             done, seen3 = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_CANCELED, 10)
-            reply, _ = client.wait_chat(whisper_from(MAGE, 'canceled', answer), 15)
+            reply, _ = client.wait_chat(whisper_from(bot, 'canceled', answer), 15)
         after = saved_counts()
         gained = {entry: after.get(entry, 0) - before.get(entry, 0) for _, entry, _ in items}
         expected_delta = {entry: (count if accept else 0) for _, entry, count in items}
@@ -219,7 +252,7 @@ def main():
         client = wow.WorldClient('127.0.0.1', int(port), username, key, realm_id)
         client.login(PLAYER[1])
         time.sleep(5)
-        for bot in (HEALER, MAGE):
+        for bot in (HEALER, MAGE, WARLOCK):
             client.say(wow.CHAT_SAY, f'.playerbots bot add {bot[1]}')
             time.sleep(8)
             client.invite(bot[1])
@@ -228,7 +261,7 @@ def main():
         client.say(wow.CHAT_WHISPER, 'co +heal,-dps', HEALER[1])
         time.sleep(3)
         # Bring both bots next to the player (trade distance) and let party buffs settle.
-        for bot in (HEALER, MAGE):
+        for bot in (HEALER, MAGE, WARLOCK):
             gm(f'.summon {bot[1]}', 3)
         time.sleep(15)
         drain_all()
@@ -332,7 +365,32 @@ def main():
         channels_seen = sorted({r['channel'] for r in rows})
         record('rows_carry_channel', channels_seen == ['party', 'say', 'whisper'], channels=channels_seen)
 
-        # 14. Inventory failure: with no free bag slot the mage refuses before opening a trade.
+        # 14-19. Warlock healthstones and mage portals.
+        def reply_check(name, bot, channel, text, expect, timeout=30, no_trade=True):
+            send, target, answer = channels[channel]
+            time.sleep(6)
+            drain_all()
+            client.say(send, text, bot[1] if channel == 'whisper' else '')
+            reply, seen = client.wait_chat(whisper_from(bot, expect, answer), timeout)
+            trade = None
+            if no_trade:
+                trade, _ = client.wait_trade(lambda t: t[0] == 'status' and t[1] == wow.TRADE_BEGIN, 2)
+            record(name, reply is not None and trade is None, reply=reply and reply['text'],
+                   heard=[f"{l['type']}:{l['text'][:60]}" for l in seen if l['sender'] == bot[0]])
+
+        time.sleep(6)
+        trade_flow('healthstone_accepted', 'can I get a healthstone?', True, 1, bot=WARLOCK)
+        stone = results['healthstone_accepted'].get('offered') or []
+        results['healthstone_accepted']['is_healthstone'] = bool(stone) and stone[0][1] in HEALTHSTONES
+        results['healthstone_accepted']['pass'] &= results['healthstone_accepted']['is_healthstone']
+        reply_check('healthstone_only_one', WARLOCK, 'whisper', 'cookie pls', 'only carry one', timeout=40)
+        reply_check('portal_party_stormwind', MAGE, 'party', 'port to sw?', 'portal to stormwind is up', timeout=45)
+        reply_check('portal_where', MAGE, 'whisper', 'portal?', 'where do you want')
+        reply_check('portal_wrong_faction', MAGE, 'whisper', 'port to org?', "can't open a portal there")
+        reply_check('healthstone_to_mage', MAGE, 'say', f'{MAGE[1]}, can I get a healthstone?',
+                    "can't make healthstones")
+
+        # 20. Inventory failure: with no free bag slot the mage refuses before opening a trade.
         time.sleep(6)
         drain_all()
         gm('.save', 2.5)

@@ -21,7 +21,9 @@ enum class Intent : uint8_t
 {
     None,
     HealRequester,
-    ProvideSupplies
+    ProvideSupplies,
+    ProvideHealthstone,
+    OpenPortal
 };
 
 enum class Supplies : uint8_t
@@ -54,6 +56,7 @@ constexpr uint8_t CLASS_ID_PALADIN = 2;
 constexpr uint8_t CLASS_ID_PRIEST = 5;
 constexpr uint8_t CLASS_ID_SHAMAN = 7;
 constexpr uint8_t CLASS_ID_MAGE = 8;
+constexpr uint8_t CLASS_ID_WARLOCK = 9;
 constexpr uint8_t CLASS_ID_DRUID = 11;
 
 inline Intent ParseIntent(std::string_view text)
@@ -62,6 +65,10 @@ inline Intent ParseIntent(std::string_view text)
         return Intent::HealRequester;
     if (text == "provide_supplies")
         return Intent::ProvideSupplies;
+    if (text == "provide_healthstone")
+        return Intent::ProvideHealthstone;
+    if (text == "open_portal")
+        return Intent::OpenPortal;
     return Intent::None;
 }
 
@@ -86,6 +93,8 @@ inline bool IsWellFormed(Intent intent, Supplies supplies)
         return supplies == Supplies::None;
     if (intent == Intent::ProvideSupplies)
         return supplies != Supplies::None;
+    if (intent == Intent::ProvideHealthstone || intent == Intent::OpenPortal)
+        return supplies == Supplies::None;
     return false;
 }
 
@@ -102,9 +111,107 @@ inline bool CanServe(Intent intent, uint8_t classId, bool hasHealStrategy)
 {
     if (intent == Intent::HealRequester)
         return IsHealingClass(classId) && hasHealStrategy;
-    if (intent == Intent::ProvideSupplies)
+    if (intent == Intent::ProvideSupplies || intent == Intent::OpenPortal)
         return IsSupplyClass(classId);
+    if (intent == Intent::ProvideHealthstone)
+        return classId == CLASS_ID_WARLOCK;
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// Healthstones and portals: every item and spell id lives here, in trusted code.
+// ---------------------------------------------------------------------------
+// All healthstone ranks (Minor .. Fel, each with its talent variants).
+inline bool IsHealthstoneEntry(uint32_t entry)
+{
+    switch (entry)
+    {
+        case 5512: case 19004: case 19005: case 5511: case 19006: case 19007:
+        case 5509: case 19008: case 19009: case 5510: case 19010: case 19011:
+        case 9421: case 19012: case 19013: case 22103: case 22104: case 22105:
+        case 36889: case 36890: case 36891: case 36892: case 36893: case 36894:
+            return true;
+        default:
+            return false;
+    }
+}
+
+constexpr uint32_t ITEM_RUNE_OF_PORTALS = 17032;
+
+enum class Destination : uint8_t
+{
+    None,
+    Stormwind,
+    Ironforge,
+    Darnassus,
+    Exodar,
+    Theramore,
+    Orgrimmar,
+    Undercity,
+    ThunderBluff,
+    Silvermoon,
+    Stonard,
+    Shattrath,
+    Dalaran
+};
+
+inline Destination ParseDestination(std::string_view text)
+{
+    struct Name { std::string_view key; Destination value; };
+    static constexpr Name names[] = {
+        { "stormwind", Destination::Stormwind }, { "ironforge", Destination::Ironforge },
+        { "darnassus", Destination::Darnassus }, { "exodar", Destination::Exodar },
+        { "theramore", Destination::Theramore }, { "orgrimmar", Destination::Orgrimmar },
+        { "undercity", Destination::Undercity }, { "thunder_bluff", Destination::ThunderBluff },
+        { "silvermoon", Destination::Silvermoon }, { "stonard", Destination::Stonard },
+        { "shattrath", Destination::Shattrath }, { "dalaran", Destination::Dalaran } };
+    for (Name const& name : names)
+        if (name.key == text)
+            return name.value;
+    return Destination::None;
+}
+
+inline char const* DestinationName(Destination d)
+{
+    switch (d)
+    {
+        case Destination::Stormwind: return "Stormwind";
+        case Destination::Ironforge: return "Ironforge";
+        case Destination::Darnassus: return "Darnassus";
+        case Destination::Exodar: return "the Exodar";
+        case Destination::Theramore: return "Theramore";
+        case Destination::Orgrimmar: return "Orgrimmar";
+        case Destination::Undercity: return "the Undercity";
+        case Destination::ThunderBluff: return "Thunder Bluff";
+        case Destination::Silvermoon: return "Silvermoon";
+        case Destination::Stonard: return "Stonard";
+        case Destination::Shattrath: return "Shattrath";
+        case Destination::Dalaran: return "Dalaran";
+        case Destination::None: break;
+    }
+    return "";
+}
+
+// Portal spell for the caster's faction, or 0 when the faction has none there.
+inline uint32_t PortalSpellFor(Destination d, bool alliance)
+{
+    switch (d)
+    {
+        case Destination::Stormwind: return alliance ? 10059 : 0;
+        case Destination::Ironforge: return alliance ? 11416 : 0;
+        case Destination::Darnassus: return alliance ? 11419 : 0;
+        case Destination::Exodar: return alliance ? 32266 : 0;
+        case Destination::Theramore: return alliance ? 49360 : 0;
+        case Destination::Orgrimmar: return alliance ? 0 : 11417;
+        case Destination::Undercity: return alliance ? 0 : 11418;
+        case Destination::ThunderBluff: return alliance ? 0 : 11420;
+        case Destination::Silvermoon: return alliance ? 0 : 32267;
+        case Destination::Stonard: return alliance ? 0 : 49361;
+        case Destination::Shattrath: return alliance ? 33691 : 35717;
+        case Destination::Dalaran: return 53142;
+        case Destination::None: break;
+    }
+    return 0;
 }
 
 // ---------------------------------------------------------------------------
@@ -135,6 +242,17 @@ enum class Outcome : uint8_t
     RequesterTrading,
     RequesterBagsFull,
     TradeRefused,
+    NotWarlock,
+    HealthstoneFailed,
+    RequesterHasOne,
+    PortalWhere,
+    PortalWrongFaction,
+    PortalNotLearned,
+    PortalNoRunes,
+    PortalInCombat,
+    PortalTooFar,
+    PortalFailed,
+    PortalOpened,
     TradeOpened,      // progress notice, not terminal
     Delivered,
     TradeCanceled,
@@ -167,6 +285,17 @@ inline char const* OutcomeId(Outcome o)
         case Outcome::RequesterTrading: return "requester_trading";
         case Outcome::RequesterBagsFull: return "requester_bags_full";
         case Outcome::TradeRefused: return "trade_refused";
+        case Outcome::NotWarlock: return "not_warlock";
+        case Outcome::HealthstoneFailed: return "healthstone_failed";
+        case Outcome::RequesterHasOne: return "requester_has_one";
+        case Outcome::PortalWhere: return "portal_where";
+        case Outcome::PortalWrongFaction: return "portal_wrong_faction";
+        case Outcome::PortalNotLearned: return "portal_not_learned";
+        case Outcome::PortalNoRunes: return "portal_no_runes";
+        case Outcome::PortalInCombat: return "portal_in_combat";
+        case Outcome::PortalTooFar: return "portal_too_far";
+        case Outcome::PortalFailed: return "portal_failed";
+        case Outcome::PortalOpened: return "portal_opened";
         case Outcome::TradeOpened: return "trade_opened";
         case Outcome::Delivered: return "delivered";
         case Outcome::TradeCanceled: return "trade_canceled";
@@ -177,7 +306,8 @@ inline char const* OutcomeId(Outcome o)
 
 inline bool IsSuccess(Outcome o)
 {
-    return o == Outcome::AlreadyFull || o == Outcome::ToppedOff || o == Outcome::Delivered;
+    return o == Outcome::AlreadyFull || o == Outcome::ToppedOff || o == Outcome::Delivered
+        || o == Outcome::PortalOpened;
 }
 
 // Player-facing line for an outcome, or nullptr for outcomes that stay silent
@@ -204,7 +334,20 @@ inline char const* OutcomeReply(Outcome o, Supplies supplies)
         case Outcome::RequesterTrading: return "You're already in a trade, ask again when it's done.";
         case Outcome::RequesterBagsFull: return "Your bags are full, make some room and ask again.";
         case Outcome::TradeRefused: return "I couldn't open a trade with you.";
+        case Outcome::NotWarlock: return "I can't make healthstones.";
+        case Outcome::HealthstoneFailed: return "I couldn't make a healthstone right now, I may be out of soul shards.";
+        case Outcome::RequesterHasOne: return "You can only carry one of those.";
+        case Outcome::PortalWhere: return "Where do you want a portal to?";
+        case Outcome::PortalWrongFaction: return "I can't open a portal there.";
+        case Outcome::PortalNotLearned: return "I haven't learned that portal yet.";
+        case Outcome::PortalNoRunes: return "I'm out of Runes of Portals.";
+        case Outcome::PortalInCombat: return "Can't open a portal in combat.";
+        case Outcome::PortalTooFar: return "Come over to me and ask again, I'll open it here.";
+        case Outcome::PortalFailed: return "I couldn't open the portal.";
+        case Outcome::PortalOpened: return nullptr; // names the city: see PortalOpenedReply
         case Outcome::TradeOpened:
+            if (supplies == Supplies::None)
+                return "Opening a trade with a healthstone.";
             if (supplies == Supplies::Both)
                 return "Opening a trade with food and water.";
             return supplies == Supplies::Food ? "Opening a trade with food." : "Opening a trade with water.";

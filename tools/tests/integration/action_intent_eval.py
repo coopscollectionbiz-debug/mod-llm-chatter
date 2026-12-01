@@ -36,7 +36,11 @@ CASES = json.loads((HERE.parent / 'fixtures' / 'action_intents.json').read_text(
 def label(result):
     if not result.is_action:
         return 'none'
-    return result.intent if result.intent == 'heal_requester' else f'{result.intent}:{result.supplies}'
+    if result.intent in ('heal_requester', 'provide_healthstone'):
+        return result.intent
+    if result.intent == 'open_portal':
+        return f'open_portal:{result.destination}'
+    return f'{result.intent}:{result.supplies}'
 
 
 class UsageClient:

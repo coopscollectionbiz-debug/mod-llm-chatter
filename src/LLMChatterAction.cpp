@@ -21,6 +21,7 @@
 #include "Bag.h"
 #include "DatabaseEnv.h"
 #include "Event.h"
+#include "GameObject.h"
 #include "Group.h"
 #include "GroupReference.h"
 #include "Item.h"
@@ -33,6 +34,8 @@
 #include "QueryResult.h"
 #include "RandomPlayerbotMgr.h"
 #include "SocialMgr.h"
+#include "SpellInfo.h"
+#include "SpellMgr.h"
 #include "StringFormat.h"
 #include "Timer.h"
 #include "TradeData.h"
@@ -67,12 +70,20 @@ enum class Phase : uint8
     Gather,
     OpenTrade,
     PlaceItems,
-    AwaitTrade
+    AwaitTrade,
+    Portal
+};
+
+enum class SupplyKind : uint8
+{
+    Food,
+    Water,
+    Healthstone
 };
 
 struct SupplyLine
 {
-    bool food = false;
+    SupplyKind kind = SupplyKind::Water;
     ObjectGuid itemGuid;
     uint32 entry = 0;
     uint32 conjureAttempts = 0;
@@ -88,6 +99,7 @@ struct RunningAction
     ActionChannel channel = ActionChannel::Whisper;
     Intent intent = Intent::None;
     Supplies supplies = Supplies::None;
+    Destination destination = Destination::None;
     Phase phase = Phase::Heal;
 
     uint32 startedMs = 0;
@@ -143,8 +155,12 @@ bool AudienceHolds(RunningAction const& action, Player* requester, Player* bot)
 
 void Reply(RunningAction const& action, Outcome outcome)
 {
-    char const* text = OutcomeReply(outcome, action.supplies);
-    if (!text)
+    std::string text;
+    if (outcome == Outcome::PortalOpened)
+        text = Acore::StringFormat("Portal to {} is up.", DestinationName(action.destination));
+    else if (char const* line = OutcomeReply(outcome, action.supplies))
+        text = line;
+    if (text.empty())
         return;
     Player* bot = FindByLow(action.botGuid);
     Player* requester = FindByLow(action.requesterGuid);
@@ -196,7 +212,9 @@ bool Finish(RunningAction& action, Outcome outcome)
     Reply(action, outcome);
     LOG_INFO("module", "[LLMChatter] bot action {} {} {} bot={} requester={} -> {}", action.id,
         action.channel == ActionChannel::Party ? "party" : action.channel == ActionChannel::Say ? "say" : "whisper",
-        action.intent == Intent::HealRequester ? "heal_requester" : "provide_supplies", action.botGuid,
+        action.intent == Intent::HealRequester ? "heal_requester"
+            : action.intent == Intent::ProvideHealthstone ? "provide_healthstone"
+            : action.intent == Intent::OpenPortal ? "open_portal" : "provide_supplies", action.botGuid,
         action.requesterGuid, OutcomeId(outcome));
     _registry.Release(action.botGuid, action.id);
     return true;
@@ -297,15 +315,30 @@ bool StepHeal(RunningAction& action, Player* bot, Player* requester)
 // ---------------------------------------------------------------------------
 // Mage supplies: conjured stacks, then the normal trade window.
 // ---------------------------------------------------------------------------
-bool IsConjuredSupply(ItemTemplate const* proto, bool food)
+bool IsConjuredSupply(ItemTemplate const* proto, SupplyKind kind)
 {
+    if (!proto)
+        return false;
+    if (kind == SupplyKind::Healthstone)
+        return IsHealthstoneEntry(proto->ItemId);
     // Mirrors Playerbots FindFoodVisitor(conjured = true).
-    return proto && proto->IsConjuredConsumable()
+    return proto->IsConjuredConsumable()
         && (proto->SubClass == ITEM_SUBCLASS_CONSUMABLE || proto->SubClass == ITEM_SUBCLASS_FOOD)
-        && proto->Spells[0].SpellCategory == (food ? FOOD_SPELL_CATEGORY : DRINK_SPELL_CATEGORY);
+        && proto->Spells[0].SpellCategory == (kind == SupplyKind::Food ? FOOD_SPELL_CATEGORY : DRINK_SPELL_CATEGORY);
 }
 
-Item* FindConjured(Player* bot, Player* requester, bool food)
+char const* CreateActionFor(SupplyKind kind)
+{
+    switch (kind)
+    {
+        case SupplyKind::Food: return "conjure food";
+        case SupplyKind::Water: return "conjure water";
+        case SupplyKind::Healthstone: return "create healthstone";
+    }
+    return "";
+}
+
+Item* FindConjured(Player* bot, Player* requester, SupplyKind kind)
 {
     Item* best = nullptr;
     bool bestUsable = false;
@@ -314,7 +347,7 @@ Item* FindConjured(Player* bot, Player* requester, bool food)
         if (!item || item->IsInTrade() || !item->CanBeTraded())
             return;
         ItemTemplate const* proto = item->GetTemplate();
-        if (!IsConjuredSupply(proto, food))
+        if (!IsConjuredSupply(proto, kind))
             return;
         bool const usable = requester->CanUseItem(proto) == EQUIP_ERR_OK;
         if (!best || (usable && !bestUsable)
@@ -338,24 +371,26 @@ bool StepGather(RunningAction& action, Player* bot, Player* requester)
     uint32 const now = getMSTime();
     if (bot->IsNonMeleeSpellCast(false))
         return false; // a conjure is in flight: rescan when it lands
+    Outcome const createFailed =
+        action.intent == Intent::ProvideHealthstone ? Outcome::HealthstoneFailed : Outcome::ConjureFailed;
     if (getMSTimeDiff(action.startedMs, now) > sLLMChatterConfig->_actionsSupplyMaxSeconds * 1000)
-        return Finish(action, Outcome::ConjureFailed);
+        return Finish(action, createFailed);
 
     for (SupplyLine& line : action.lines)
     {
         if (!line.itemGuid.IsEmpty())
             continue;
-        if (Item* item = FindConjured(bot, requester, line.food))
+        if (Item* item = FindConjured(bot, requester, line.kind))
         {
             line.itemGuid = item->GetGUID();
             line.entry = item->GetEntry();
             continue;
         }
         if (line.conjureAttempts >= CONJURE_ATTEMPTS_PER_ITEM)
-            return Finish(action, Outcome::ConjureFailed);
+            return Finish(action, createFailed);
         ++line.conjureAttempts;
-        // Existing Playerbots action: picks the highest usable conjure rank.
-        if (!GET_PLAYERBOT_AI(bot)->DoSpecificAction(line.food ? "conjure food" : "conjure water", Event(), true))
+        // Existing Playerbots actions: the highest usable rank (healthstones need a soul shard).
+        if (!GET_PLAYERBOT_AI(bot)->DoSpecificAction(CreateActionFor(line.kind), Event(), true))
             LOG_DEBUG("module", "[LLMChatter] action {} conjure attempt {} not started", action.id,
                 line.conjureAttempts);
         return false; // one cast per step
@@ -387,7 +422,10 @@ bool StepOpenTrade(RunningAction& action, Player* bot, Player* requester)
         offer[offered++] = item;
     }
     uint32 limitedEntry = 0;
-    if (requester->CanStoreItems(offer.data(), offered, &limitedEntry) != EQUIP_ERR_OK)
+    InventoryResult const storable = requester->CanStoreItems(offer.data(), offered, &limitedEntry);
+    if (storable == EQUIP_ERR_CANT_CARRY_MORE_OF_THIS || storable == EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED)
+        return Finish(action, Outcome::RequesterHasOne); // e.g. one healthstone at a time
+    if (storable != EQUIP_ERR_OK)
         return Finish(action, Outcome::RequesterBagsFull);
 
     for (SupplyLine& line : action.lines)
@@ -498,6 +536,64 @@ bool StepAwaitTrade(RunningAction& action, Player* bot, Player* requester)
     return Finish(action, ClassifyTradeEnd(lines, action.timedOut));
 }
 
+// ---------------------------------------------------------------------------
+// Mage portal: the mage casts it next to the requester; the requester clicks it.
+// ---------------------------------------------------------------------------
+// The portal object this mage's cast created. The core sets the owner and spell id on
+// portal objects but, unlike fishing nodes or rituals, never adds them to the caster's
+// object list, so Unit::GetGameObject(spell) cannot see them.
+GameObject* FindOwnPortal(Player* bot, uint32 spell)
+{
+    SpellInfo const* info = sSpellMgr->GetSpellInfo(spell);
+    if (!info)
+        return nullptr;
+    for (SpellEffectInfo const& effect : info->Effects)
+    {
+        if (effect.Effect != SPELL_EFFECT_TRANS_DOOR || !effect.MiscValue)
+            continue;
+        GameObject* portal = bot->FindNearestGameObject(uint32(effect.MiscValue), 15.0f, true);
+        if (portal && portal->GetOwnerGUID() == bot->GetGUID() && portal->GetSpellId() == spell)
+            return portal;
+    }
+    return nullptr;
+}
+
+bool StepPortal(RunningAction& action, Player* bot, Player* requester)
+{
+    uint32 const now = getMSTime();
+    uint32 const spell = PortalSpellFor(action.destination, bot->GetTeamId() == TEAM_ALLIANCE);
+    if (action.casts)
+    {
+        if (bot->IsNonMeleeSpellCast(false))
+            return false; // ten-second cast in flight
+        // Done or interrupted: only a portal object that actually exists counts.
+        return Finish(action, FindOwnPortal(bot, spell) ? Outcome::PortalOpened : Outcome::PortalFailed);
+    }
+    if (action.destination == Destination::None)
+        return Finish(action, Outcome::PortalWhere);
+    if (!spell)
+        return Finish(action, Outcome::PortalWrongFaction);
+    if (!bot->HasSpell(spell))
+        return Finish(action, Outcome::PortalNotLearned);
+    if (bot->IsInCombat())
+        return Finish(action, Outcome::PortalInCombat);
+    if (bot->GetMapId() != requester->GetMapId() || !bot->IsWithinDistInMap(requester, HEAL_RANGE))
+        return Finish(action, Outcome::PortalTooFar);
+    if (bot->IsNonMeleeSpellCast(false))
+        return false; // finishing something else first
+
+    PlayerbotAI* ai = GET_PLAYERBOT_AI(bot);
+    if (ai->CanCastSpell(spell, bot) && ai->CastSpell(spell, bot))
+    {
+        action.casts = 1;
+        action.progressMs = now;
+        return false;
+    }
+    if (getMSTimeDiff(action.progressMs, now) < 2500)
+        return false; // global cooldown or a movement step
+    return Finish(action, bot->HasItemCount(ITEM_RUNE_OF_PORTALS, 1) ? Outcome::PortalFailed : Outcome::PortalNoRunes);
+}
+
 // Returns true once the action reached a terminal outcome.
 bool Step(RunningAction& action)
 {
@@ -515,12 +611,13 @@ bool Step(RunningAction& action)
         case Phase::OpenTrade: return StepOpenTrade(action, bot, requester);
         case Phase::PlaceItems: return StepPlaceItems(action, bot, requester);
         case Phase::AwaitTrade: return StepAwaitTrade(action, bot, requester);
+        case Phase::Portal: return StepPortal(action, bot, requester);
     }
     return true;
 }
 
 void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience, ActionChannel channel, Intent intent,
-    Supplies supplies)
+    Supplies supplies, Destination destination)
 {
     RunningAction action;
     action.id = id;
@@ -528,6 +625,7 @@ void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience
     action.requesterGuid = requesterGuid;
     action.audience = std::move(audience);
     action.channel = channel;
+    action.destination = destination;
     action.intent = intent;
     action.supplies = supplies;
     action.startedMs = action.progressMs = action.phaseMs = getMSTime();
@@ -565,10 +663,13 @@ void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience
     }
     if (!CanServe(intent, bot->getClass(), PlayerbotAI::IsHeal(bot)))
     {
-        Finish(action, intent == Intent::HealRequester ? Outcome::NotHealer : Outcome::NotMage);
+        Finish(action, intent == Intent::HealRequester ? Outcome::NotHealer
+            : intent == Intent::ProvideHealthstone ? Outcome::NotWarlock : Outcome::NotMage);
         return;
     }
-    if (intent == Intent::ProvideSupplies)
+    if (intent == Intent::OpenPortal)
+        action.phase = Phase::Portal;
+    else if (intent == Intent::ProvideSupplies || intent == Intent::ProvideHealthstone)
     {
         // Playerbots' TradeStatusAction cancels every trade from a random bot
         // when random-bot trading is off; refuse before conjuring anything.
@@ -579,12 +680,19 @@ void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience
             return;
         }
         action.phase = Phase::Gather;
-        for (bool const food : { true, false })
+        if (intent == Intent::ProvideHealthstone)
         {
-            if (food ? !WantsFood(supplies) : !WantsWater(supplies))
+            SupplyLine line;
+            line.kind = SupplyKind::Healthstone;
+            action.lines.push_back(line);
+        }
+        for (SupplyKind const kind : { SupplyKind::Food, SupplyKind::Water })
+        {
+            if (intent != Intent::ProvideSupplies
+                || (kind == SupplyKind::Food ? !WantsFood(supplies) : !WantsWater(supplies)))
                 continue;
             SupplyLine line;
-            line.food = food;
+            line.kind = kind;
             action.lines.push_back(line);
         }
     }
@@ -613,7 +721,7 @@ void PollRequests()
 
     _fetchInFlight = true;
     std::string const sql = Acore::StringFormat(
-        "SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel FROM llm_chatter_bot_actions "
+        "SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel, destination FROM llm_chatter_bot_actions "
         "WHERE status='pending' AND expires_at > NOW(6) ORDER BY id LIMIT {}", ACTION_FETCH_LIMIT);
     Processor().AddCallback(CharacterDatabase.AsyncQuery(sql).WithCallback([](QueryResult result)
     {
@@ -627,7 +735,7 @@ void PollRequests()
             Field* f = result->Fetch();
             Start(f[0].Get<uint32>(), f[1].Get<uint32>(), f[2].Get<uint32>(), f[3].Get<std::string>(),
                 ParseChannel(f[6].Get<std::string>()), ParseIntent(f[4].Get<std::string>()),
-                ParseSupplies(f[5].Get<std::string>()));
+                ParseSupplies(f[5].Get<std::string>()), ParseDestination(f[7].Get<std::string>()));
         } while (result->NextRow());
         _registry.TrimSeen(4096);
     }));
@@ -642,7 +750,7 @@ std::unordered_map<uint32, uint32> _sayCooldownMs; // requester low guid -> last
 bool HasActionWords(std::string const& lower)
 {
     static char const* const words[] = { "heal", "top", "patch", "hp", "health", "food", "water", "drink",
-        "eat", "bread", "conjure", "refresh", "muffin", "biscuit" };
+        "eat", "bread", "conjure", "refresh", "muffin", "biscuit", "stone", "cookie", "port", "tp", "teleport" };
     return std::any_of(std::begin(words), std::end(words),
         [&lower](char const* word) { return lower.find(word) != std::string::npos; });
 }

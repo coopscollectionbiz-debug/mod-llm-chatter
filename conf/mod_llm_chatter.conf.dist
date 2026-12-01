@@ -2874,6 +2874,9 @@ LLMChatter.Whisper.ExpirySeconds = 20
 #         - a mage bot hands over conjured food, water or both through the
 #           normal trade window ("got any water?"); the player accepts or
 #           cancels the trade.
+#         - a warlock bot trades a healthstone ("cookie pls")
+#         - a mage bot opens a portal to a named city ("port to sw?");
+#           the player clicks it.
 #       The bridge only classifies the whisper into a typed request; the
 #       worldserver revalidates the pair, group, range and class, chooses
 #       spells and items itself, and whispers the actual outcome.
