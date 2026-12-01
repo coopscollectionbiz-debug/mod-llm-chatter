@@ -86,6 +86,13 @@ public:
     bool _whisperChatterEnable;
     uint32 _whisperCooldownSeconds;
     uint32 _whisperExpirySeconds;
+    // Requested bot actions (heal the requester, mage supplies) on whispers.
+    bool _actionsEnable;
+    uint32 _actionsPollMs;
+    uint32 _actionsHealMaxCasts;
+    uint32 _actionsHealMaxSeconds;
+    uint32 _actionsSupplyMaxSeconds;
+    uint32 _actionsTradeTimeoutSeconds;
     // Natural "who ..." questions are conversation (needs the Playerbots
     // WhoConversation.h companion change); 0 restores command handling.
     bool _conversationalWhoEnable;

@@ -72,7 +72,7 @@ _SESSION_KEYS = (
     'LLMChatter.ChatterMode', 'LLMChatter.Dialogue.Pipeline', 'LLMChatter.Dialogue.MaxTokens',
     'LLMChatter.Surfaces.Enable', 'LLMChatter.Unslop.Enable', 'LLMChatter.Unslop.RejectSoftTells',
     'LLMChatter.Knowledge.Enable', 'LLMChatter.Context.LiveStateEnable', 'LLMChatter.Whisper.Enable',
-    'LLMChatter.PlayerChat.ConversationalWho', 'LLMChatter.Dialogue.FallbackEnable',
+    'LLMChatter.Actions.Enable', 'LLMChatter.PlayerChat.ConversationalWho', 'LLMChatter.Dialogue.FallbackEnable',
 )
 
 _enabled = False

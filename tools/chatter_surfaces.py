@@ -165,6 +165,7 @@ LABEL_SURFACE = {
     'screenshot_conv': 'screenshot', 'precache': 'precache',
     'memory_generation': 'system', 'bot_tone': 'system', 'bot_backstory': 'system',
     'guild_session_summary': 'system', 'find_addressed_bot': 'system', 'screenshot_vision': 'system',
+    'bot_action_intent': 'system',  # typed action classifier (chatter_actions)
 }
 _PREFIX_SURFACE = (('reaction_bg_', 'battleground'), ('bg_', 'battleground'), ('raid_', 'raid'),
                    ('proximity_', 'proximity'), ('guild_', 'guild_idle'))

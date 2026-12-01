@@ -401,6 +401,16 @@ void LLMChatterConfig::LoadConfig()
         GetChatterOption<uint32>("LLMChatter.Whisper.CooldownSeconds", 4), 1, 300);
     _whisperExpirySeconds = std::clamp<uint32>(
         GetChatterOption<uint32>("LLMChatter.Whisper.ExpirySeconds", 20), 5, 60);
+    // Actions ride the whisper path, so they need whispers enabled too.
+    _actionsEnable = _whisperChatterEnable && GetChatterOption<bool>("LLMChatter.Actions.Enable", false);
+    _actionsPollMs = std::clamp<uint32>(GetChatterOption<uint32>("LLMChatter.Actions.PollMs", 500), 100, 5000);
+    _actionsHealMaxCasts = std::clamp<uint32>(GetChatterOption<uint32>("LLMChatter.Actions.HealMaxCasts", 6), 1, 20);
+    _actionsHealMaxSeconds = std::clamp<uint32>(
+        GetChatterOption<uint32>("LLMChatter.Actions.HealMaxSeconds", 25), 3, 120);
+    _actionsSupplyMaxSeconds = std::clamp<uint32>(
+        GetChatterOption<uint32>("LLMChatter.Actions.SupplyMaxSeconds", 20), 5, 120);
+    _actionsTradeTimeoutSeconds = std::clamp<uint32>(
+        GetChatterOption<uint32>("LLMChatter.Actions.TradeTimeoutSeconds", 60), 10, 300);
     _conversationalWhoEnable = GetChatterOption<bool>("LLMChatter.PlayerChat.ConversationalWho", true);
     _partyGateUrgentMinGapSeconds =
         GetChatterOption<uint32>(

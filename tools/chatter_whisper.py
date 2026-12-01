@@ -13,6 +13,7 @@ from contextlib import contextmanager
 import logging
 import re
 
+from chatter_actions import actions_enabled, classify as classify_action, queue_action
 from chatter_db import insert_chat_message
 from chatter_group_state import _mark_event
 from chatter_reactive import recent_transcript
@@ -100,6 +101,19 @@ def process_bot_player_whisper_event(db, client, config, event):
             _mark_event(db, event_id, 'skipped')
             return False
         try:
+            if actions_enabled(config):
+                # A typed action request is answered by the worldserver from the
+                # actual game outcome, never by a generated promise.
+                action = classify_action(client, config, message)
+                trace(event_id=event_id, surface='whisper', decision='action_intent', reason=action.reason,
+                      intent=action.intent, supplies=action.supplies)
+                if action.is_action:
+                    stored = queue_action(db, event_id=event_id, requester_guid=int(match[1]), bot_guid=bot_guid,
+                                          audience=audience, action=action, config=config)
+                    trace(event_id=event_id, surface='whisper', bot_guid=bot_guid,
+                          outcome='action_queued' if stored else 'action_duplicate')
+                    _mark_event(db, event_id, 'completed')
+                    return stored
             cursor = db.cursor(dictionary=True)
             cursor.execute('SELECT name, class, race, level, gender FROM characters WHERE guid = %s', (bot_guid,))
             row = cursor.fetchone()

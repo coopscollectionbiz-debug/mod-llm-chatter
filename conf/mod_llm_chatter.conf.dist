@@ -2864,6 +2864,38 @@ LLMChatter.Whisper.CooldownSeconds = 4
 LLMChatter.Whisper.ExpirySeconds = 20
 
 #
+#   LLMChatter.Actions.Enable [WORLD][BRIDGE]
+#       Let a real player ask a grouped playerbot, by whisper, to act:
+#         - a healer bot heals the requester toward full health
+#           ("can you top me off?")
+#         - a mage bot hands over conjured food, water or both through the
+#           normal trade window ("got any water?"); the player accepts or
+#           cancels the trade.
+#       The bridge only classifies the whisper into a typed request; the
+#       worldserver revalidates the pair, group, range and class, chooses
+#       spells and items itself, and whispers the actual outcome.
+#       Requires LLMChatter.Whisper.Enable = 1. Default: 0
+#
+#   LLMChatter.Actions.RequestExpirySeconds [BRIDGE]
+#       How long a classified request may wait to start. Default: 15
+#   LLMChatter.Actions.PollMs [WORLD]
+#       How often the worldserver picks up new requests. Default: 500
+#   LLMChatter.Actions.HealMaxCasts / HealMaxSeconds [WORLD]
+#       Upper bounds for one "top me off" request. Defaults: 6 / 25
+#   LLMChatter.Actions.SupplyMaxSeconds [WORLD]
+#       Upper bound for finding or conjuring the requested items. Default: 20
+#   LLMChatter.Actions.TradeTimeoutSeconds [WORLD]
+#       An offered trade left open this long is canceled. Default: 60
+#
+LLMChatter.Actions.Enable = 0
+LLMChatter.Actions.RequestExpirySeconds = 15
+LLMChatter.Actions.PollMs = 500
+LLMChatter.Actions.HealMaxCasts = 6
+LLMChatter.Actions.HealMaxSeconds = 25
+LLMChatter.Actions.SupplyMaxSeconds = 20
+LLMChatter.Actions.TradeTimeoutSeconds = 60
+
+#
 #   LLMChatter.PlayerChat.ConversationalWho [WORLD+BRIDGE]
 #       Treat "who <sentence>" Party lines ("who starts this quest?", "who is
 #       tanking") as conversation instead of the Playerbots who command. Bare

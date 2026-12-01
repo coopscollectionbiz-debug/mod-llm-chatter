@@ -1,0 +1,198 @@
+// Standalone tests for src/LLMChatterActionPolicy.h: the world-side decision
+// boundary for requested bot actions (heal the requester, mage supplies).
+// Built and run by tools/tests/test_bot_actions.py.
+
+#include "LLMChatterActionPolicy.h"
+
+#include <cstdio>
+#include <cstring>
+#include <vector>
+
+using namespace LLMChatterActionPolicy;
+
+static int failures = 0;
+
+#define CHECK(cond)                                                     \
+    do                                                                  \
+    {                                                                   \
+        if (!(cond))                                                    \
+        {                                                               \
+            std::printf("FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond); \
+            ++failures;                                                 \
+        }                                                               \
+    } while (0)
+
+static void RowParsing()
+{
+    CHECK(ParseIntent("heal_requester") == Intent::HealRequester);
+    CHECK(ParseIntent("provide_supplies") == Intent::ProvideSupplies);
+    CHECK(ParseIntent("cast_pyroblast") == Intent::None);
+    CHECK(ParseIntent("") == Intent::None);
+    CHECK(ParseSupplies("both") == Supplies::Both);
+    CHECK(ParseSupplies("mana gem") == Supplies::None);
+
+    CHECK(IsWellFormed(Intent::HealRequester, Supplies::None));
+    CHECK(!IsWellFormed(Intent::HealRequester, Supplies::Water));
+    CHECK(IsWellFormed(Intent::ProvideSupplies, Supplies::Food));
+    CHECK(!IsWellFormed(Intent::ProvideSupplies, Supplies::None));
+    CHECK(!IsWellFormed(Intent::None, Supplies::None));
+
+    CHECK(WantsFood(Supplies::Food) && !WantsWater(Supplies::Food));
+    CHECK(WantsWater(Supplies::Water) && !WantsFood(Supplies::Water));
+    CHECK(WantsFood(Supplies::Both) && WantsWater(Supplies::Both));
+}
+
+static void UnsupportedBot()
+{
+    // Healer: healing class AND a Playerbots heal strategy.
+    CHECK(CanServe(Intent::HealRequester, CLASS_ID_PRIEST, true));
+    CHECK(!CanServe(Intent::HealRequester, CLASS_ID_PRIEST, false)); // shadow priest
+    CHECK(!CanServe(Intent::HealRequester, 1 /* warrior */, true));
+    CHECK(!CanServe(Intent::HealRequester, CLASS_ID_MAGE, false));
+    CHECK(CanServe(Intent::ProvideSupplies, CLASS_ID_MAGE, false));
+    CHECK(!CanServe(Intent::ProvideSupplies, CLASS_ID_PRIEST, true));
+    CHECK(!CanServe(Intent::None, CLASS_ID_MAGE, true));
+    CHECK(std::strcmp(OutcomeReply(Outcome::NotHealer, Supplies::None), "I'm not set up to heal right now.") == 0);
+}
+
+static HealState Injured()
+{
+    HealState s;
+    s.targetAlive = true;
+    s.targetFull = false;
+    return s;
+}
+
+static void HealLoop()
+{
+    // Injured requester: cast.
+    HealState s = Injured();
+    CHECK(DecideHeal(s).step == HealStep::TryCast);
+
+    // Same request at full health: no cast at all.
+    s.targetFull = true;
+    HealDecision d = DecideHeal(s);
+    CHECK(d.step == HealStep::Finish && d.outcome == Outcome::AlreadyFull);
+
+    // A cast is in flight: wait and reassess after it lands.
+    s = Injured();
+    s.casts = 1;
+    s.botCasting = true;
+    CHECK(DecideHeal(s).step == HealStep::Wait);
+
+    // Reassessed after the cast: full -> topped off; still hurt -> cast again.
+    s.botCasting = false;
+    CHECK(DecideHeal(s).step == HealStep::TryCast);
+    s.targetFull = true;
+    d = DecideHeal(s);
+    CHECK(d.step == HealStep::Finish && d.outcome == Outcome::ToppedOff);
+
+    // Invalid target at execution time.
+    s = Injured();
+    s.targetAlive = false;
+    CHECK(DecideHeal(s).outcome == Outcome::TargetDead);
+    s = Injured();
+    s.inRange = false;
+    CHECK(DecideHeal(s).outcome == Outcome::OutOfRange);
+    s = Injured();
+    s.inLineOfSight = false;
+    CHECK(DecideHeal(s).outcome == Outcome::NoLineOfSight);
+
+    // Bounded: cast budget and deadline.
+    s = Injured();
+    s.casts = 6;
+    s.maxCasts = 6;
+    d = DecideHeal(s);
+    CHECK(d.step == HealStep::Finish && d.outcome == Outcome::HealStopped);
+    s = Injured();
+    s.pastDeadline = true;
+    CHECK(DecideHeal(s).outcome == Outcome::CannotCast);
+
+    // GCD / mana tick: keep trying briefly, then give up.
+    s = Injured();
+    s.msSinceProgress = 500;
+    CHECK(OnCastUnavailable(s).step == HealStep::Wait);
+    s.msSinceProgress = 3000;
+    d = OnCastUnavailable(s);
+    CHECK(d.step == HealStep::Finish && d.outcome == Outcome::CannotCast);
+    s.casts = 2;
+    CHECK(OnCastUnavailable(s).outcome == Outcome::HealStopped);
+
+    CHECK(IsSuccess(Outcome::AlreadyFull) && IsSuccess(Outcome::ToppedOff));
+    CHECK(!IsSuccess(Outcome::HealStopped));
+}
+
+static void TradeEnd()
+{
+    // Accepted: the requester's own bag counts grew by the offered stacks.
+    std::vector<TradedLine> delivered = { { 8079, 0, 20, 20 }, { 8078, 3, 23, 20 } };
+    CHECK(ClassifyTradeEnd(delivered, false) == Outcome::Delivered);
+
+    // Declined or canceled: nothing arrived.
+    std::vector<TradedLine> canceled = { { 8079, 5, 5, 20 } };
+    CHECK(ClassifyTradeEnd(canceled, false) == Outcome::TradeCanceled);
+    CHECK(ClassifyTradeEnd(canceled, true) == Outcome::TradeTimedOut);
+
+    // Partial arrival is not a delivery.
+    std::vector<TradedLine> partial = { { 8079, 0, 20, 20 }, { 8078, 0, 0, 20 } };
+    CHECK(ClassifyTradeEnd(partial, false) == Outcome::TradeCanceled);
+
+    // Nothing offered never counts as delivered.
+    std::vector<TradedLine> empty;
+    CHECK(ClassifyTradeEnd(empty, false) == Outcome::TradeCanceled);
+    std::vector<TradedLine> unoffered = { { 8079, 0, 0, 0 } };
+    CHECK(ClassifyTradeEnd(unoffered, false) == Outcome::TradeCanceled);
+
+    CHECK(std::strcmp(OutcomeReply(Outcome::TradeOpened, Supplies::Water), "Opening a trade with water.") == 0);
+    CHECK(std::strcmp(OutcomeReply(Outcome::TradeOpened, Supplies::Food), "Opening a trade with food.") == 0);
+    CHECK(std::strcmp(OutcomeReply(Outcome::TradeOpened, Supplies::Both),
+        "Opening a trade with food and water.") == 0);
+    CHECK(OutcomeReply(Outcome::TradeCanceled, Supplies::Water) != nullptr);
+    CHECK(IsSuccess(Outcome::Delivered) && !IsSuccess(Outcome::TradeCanceled));
+}
+
+static void DuplicateDelivery()
+{
+    Registry r;
+    CHECK(r.Admit(1, 21, 11, Intent::HealRequester) == Admission::Start);
+    // Same row fetched by an overlapping poll.
+    CHECK(r.Admit(1, 21, 11, Intent::HealRequester) == Admission::AlreadySeen);
+    // A second row for the same request while the first runs: no second cast.
+    CHECK(r.Admit(2, 21, 11, Intent::HealRequester) == Admission::DuplicateActive);
+    // Someone else asks the same bot: busy, not queued behind.
+    CHECK(r.Admit(3, 21, 12, Intent::HealRequester) == Admission::BotBusy);
+    CHECK(r.Admit(4, 21, 11, Intent::ProvideSupplies) == Admission::BotBusy);
+    // Other bots are independent.
+    CHECK(r.Admit(5, 22, 11, Intent::ProvideSupplies) == Admission::Start);
+    CHECK(r.ActiveCount() == 2);
+
+    // Release only by the owning action id.
+    r.Release(21, 2);
+    CHECK(r.IsActive(21));
+    r.Release(21, 1);
+    CHECK(!r.IsActive(21));
+    CHECK(r.Admit(6, 21, 11, Intent::HealRequester) == Admission::Start);
+    // Released ids stay seen: a stale re-fetch never restarts finished work.
+    CHECK(r.Admit(1, 21, 11, Intent::HealRequester) == Admission::AlreadySeen);
+
+    // Silent outcomes have no reply.
+    CHECK(OutcomeReply(Outcome::Duplicate, Supplies::None) == nullptr);
+    CHECK(OutcomeReply(Outcome::RequesterGone, Supplies::None) == nullptr);
+    CHECK(std::strcmp(OutcomeId(Outcome::Duplicate), "duplicate") == 0);
+}
+
+int main()
+{
+    RowParsing();
+    UnsupportedBot();
+    HealLoop();
+    TradeEnd();
+    DuplicateDelivery();
+    if (failures)
+    {
+        std::printf("%d check(s) failed\n", failures);
+        return 1;
+    }
+    std::printf("all checks passed\n");
+    return 0;
+}

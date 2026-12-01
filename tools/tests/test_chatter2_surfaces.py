@@ -41,7 +41,7 @@ def _labels():
 
 
 SYSTEM_LABELS = {'memory_generation', 'bot_tone', 'bot_backstory', 'guild_session_summary',
-                 'find_addressed_bot', 'screenshot_vision'}
+                 'find_addressed_bot', 'screenshot_vision', 'bot_action_intent'}
 
 
 def test_every_label_has_an_explicit_surface():

@@ -2,6 +2,7 @@
  * mod-llm-chatter - world/event script ownership
  */
 
+#include "LLMChatterAction.h"
 #include "LLMChatterAmbient.h"
 #include "LLMChatterBossDialogue.h"
 #include "LLMChatterConfig.h"
@@ -440,6 +441,10 @@ public:
         ProcessLLMChatterAsyncCallbacks();
 
         UpdatePendingGuildLoginGreetings();
+
+        // Requested bot actions: own poll and step cadence; when the module or
+        // LLMChatter.Actions.Enable is off it only abandons running actions.
+        UpdateChatterActions();
 
         if (!sLLMChatterConfig->IsEnabled())
             return;
