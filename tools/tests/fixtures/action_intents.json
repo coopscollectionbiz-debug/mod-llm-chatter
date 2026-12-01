@@ -533,6 +533,86 @@
    "id": "pon04",
    "text": "do mages get a portal to theramore?",
    "expect": "none"
+  },
+  {
+   "id": "bf01",
+   "text": "Fort me, please",
+   "expect": "buff_requester:fortitude"
+  },
+  {
+   "id": "bf02",
+   "text": "can I get AI?",
+   "expect": "buff_requester:arcane_intellect"
+  },
+  {
+   "id": "bf03",
+   "text": "int pls",
+   "expect": "buff_requester:arcane_intellect"
+  },
+  {
+   "id": "bf04",
+   "text": "motw pls",
+   "expect": "buff_requester:mark_of_the_wild"
+  },
+  {
+   "id": "bf05",
+   "text": "buff me?",
+   "expect": "buff_requester:any"
+  },
+  {
+   "id": "bf06",
+   "text": "could you shadow prot me?",
+   "expect": "buff_requester:shadow_protection"
+  },
+  {
+   "id": "bf07",
+   "text": "thorns on me pls",
+   "expect": "buff_requester:thorns"
+  },
+  {
+   "id": "bf08",
+   "text": "fort fell off, rebuff pls",
+   "expect": "buff_requester:fortitude"
+  },
+  {
+   "id": "bfn01",
+   "text": "I already have Fort",
+   "expect": "none"
+  },
+  {
+   "id": "bfn02",
+   "text": "want fort?",
+   "expect": "none"
+  },
+  {
+   "id": "bfn03",
+   "text": "fort the tank pls",
+   "expect": "none"
+  },
+  {
+   "id": "bfn04",
+   "text": "can I get kings?",
+   "expect": "none"
+  },
+  {
+   "id": "bfn05",
+   "text": "the ai in this game is dumb",
+   "expect": "none"
+  },
+  {
+   "id": "bfn06",
+   "text": "int is a dump stat for warriors",
+   "expect": "none"
+  },
+  {
+   "id": "bfn07",
+   "text": "buffs fell off after the wipe",
+   "expect": "none"
+  },
+  {
+   "id": "bfn08",
+   "text": "who has motw?",
+   "expect": "none"
   }
  ]
 }

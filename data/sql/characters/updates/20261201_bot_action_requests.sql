@@ -16,9 +16,10 @@ CREATE TABLE IF NOT EXISTS `llm_chatter_bot_actions` (
     `bot_guid` INT UNSIGNED NOT NULL,
     `audience` VARBINARY(512) NOT NULL,
     `channel` ENUM('whisper','party','say') NOT NULL DEFAULT 'whisper',
-    `intent` ENUM('heal_requester','provide_supplies','provide_healthstone','open_portal') NOT NULL,
+    `intent` ENUM('heal_requester','provide_supplies','provide_healthstone','open_portal','buff_requester') NOT NULL,
     `supplies` ENUM('none','food','water','both') NOT NULL DEFAULT 'none',
     `destination` VARCHAR(24) NOT NULL DEFAULT '',
+    `buff` VARCHAR(24) NOT NULL DEFAULT '',
     `status` ENUM('pending','running','completed','failed','expired') NOT NULL DEFAULT 'pending',
     `outcome` VARCHAR(48) DEFAULT NULL,
     `created_at` DATETIME(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
@@ -45,7 +46,7 @@ PREPARE stmt FROM @sql;
 EXECUTE stmt;
 DEALLOCATE PREPARE stmt;
 
--- Tables created before healthstones and portals: widen intent, add destination.
+-- Tables created by earlier drafts: widen intent, add destination and buff.
 SET @has_destination = (
   SELECT COUNT(*) FROM information_schema.COLUMNS
   WHERE TABLE_SCHEMA = DATABASE()
@@ -68,9 +69,24 @@ SET @intents = (
     AND COLUMN_NAME = 'intent'
 );
 SET @sql = IF(
-  @intents LIKE '%''open_portal''%',
+  @intents LIKE '%''buff_requester''%',
   'SELECT 1',
-  "ALTER TABLE `llm_chatter_bot_actions` MODIFY COLUMN `intent` ENUM('heal_requester','provide_supplies','provide_healthstone','open_portal') NOT NULL, ALGORITHM=INSTANT"
+  "ALTER TABLE `llm_chatter_bot_actions` MODIFY COLUMN `intent` ENUM('heal_requester','provide_supplies','provide_healthstone','open_portal','buff_requester') NOT NULL, ALGORITHM=INSTANT"
+);
+PREPARE stmt FROM @sql;
+EXECUTE stmt;
+DEALLOCATE PREPARE stmt;
+
+SET @has_buff = (
+  SELECT COUNT(*) FROM information_schema.COLUMNS
+  WHERE TABLE_SCHEMA = DATABASE()
+    AND TABLE_NAME = 'llm_chatter_bot_actions'
+    AND COLUMN_NAME = 'buff'
+);
+SET @sql = IF(
+  @has_buff = 0,
+  "ALTER TABLE `llm_chatter_bot_actions` ADD COLUMN `buff` VARCHAR(24) NOT NULL DEFAULT '' AFTER `destination`, ALGORITHM=INSTANT",
+  'SELECT 1'
 );
 PREPARE stmt FROM @sql;
 EXECUTE stmt;

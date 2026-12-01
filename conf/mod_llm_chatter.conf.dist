@@ -2877,6 +2877,9 @@ LLMChatter.Whisper.ExpirySeconds = 20
 #         - a warlock bot trades a healthstone ("cookie pls")
 #         - a mage bot opens a portal to a named city ("port to sw?");
 #           the player clicks it.
+#         - a priest, mage or druid bot buffs the requester ("Fort me,
+#           please", "AI pls", "motw pls"); paladin blessings are not
+#           handled (Playerbots' own blessing logic would overwrite them).
 #       The bridge only classifies the whisper into a typed request; the
 #       worldserver revalidates the pair, group, range and class, chooses
 #       spells and items itself, and whispers the actual outcome.

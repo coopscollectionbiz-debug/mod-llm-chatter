@@ -40,6 +40,8 @@ def label(result):
         return result.intent
     if result.intent == 'open_portal':
         return f'open_portal:{result.destination}'
+    if result.intent == 'buff_requester':
+        return f'buff_requester:{result.buff}'
     return f'{result.intent}:{result.supplies}'
 
 

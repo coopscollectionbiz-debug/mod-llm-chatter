@@ -40,6 +40,9 @@ MAGE = (2003, 'Auctioneer')               # mage on the same account (raised to 
 MAGE_LEVEL = 40
 # Worgen warrior turned warlock in the disposable DB (worgen can be warlocks here).
 WARLOCK = (20015, 'Worgenf')
+DRUID = (6009, 'Druidtest')                 # night elf druid 60 (Mark of the Wild)
+# Arcane Intellect r1-r3 for the mage, Mark of the Wild r1 and r7 for the druid.
+BUFF_SPELLS = {MAGE[0]: (1459, 1460, 1461), DRUID[0]: (1126, 9885)}
 # Create Healthstone r1 (Minor) and r8 (Fel); Soul Shard; Portal: Stormwind; Rune of Portals.
 WARLOCK_SPELLS = (6201, 47878)
 SOUL_SHARD, PORTAL_STORMWIND, RUNE_OF_PORTALS = 6265, 10059, 17032
@@ -74,15 +77,16 @@ def prepare_characters():
             cur.execute(statement)
             if cur.with_rows:
                 cur.fetchall()
-    guids = (PLAYER[0], HEALER[0], MAGE[0], WARLOCK[0])
-    cur.execute('UPDATE characters SET online=0 WHERE guid IN (%s, %s, %s, %s)', guids)
-    cur.execute('SELECT DISTINCT guid FROM group_member WHERE memberGuid IN (%s, %s, %s, %s)', guids)
+    guids = (PLAYER[0], HEALER[0], MAGE[0], WARLOCK[0], DRUID[0])
+    cur.execute('UPDATE characters SET online=0 WHERE guid IN (%s, %s, %s, %s, %s)', guids)
+    cur.execute('SELECT DISTINCT guid FROM group_member WHERE memberGuid IN (%s, %s, %s, %s, %s)', guids)
     for row in cur.fetchall():
         cur.execute('DELETE FROM group_member WHERE guid=%s', (row['guid'],))
         cur.execute('DELETE FROM `groups` WHERE guid=%s', (row['guid'],))
     cur.execute('UPDATE characters SET level=GREATEST(level, %s) WHERE guid=%s', (MAGE_LEVEL, MAGE[0]))
     cur.execute('UPDATE characters SET class=9 WHERE guid=%s', (WARLOCK[0],))
-    for guid, spells in ((WARLOCK[0], WARLOCK_SPELLS), (MAGE[0], (PORTAL_STORMWIND,))):
+    for guid, spells in ((WARLOCK[0], WARLOCK_SPELLS), (MAGE[0], (PORTAL_STORMWIND,) + BUFF_SPELLS[MAGE[0]]),
+                         (DRUID[0], BUFF_SPELLS[DRUID[0]])):
         for spell in spells:
             cur.execute('INSERT IGNORE INTO character_spell (guid, spell, specMask) VALUES (%s, %s, 255)', (guid, spell))
     # Reagents: soul shards for the warlock, runes for the mage (backpack slots 23-38).
@@ -390,7 +394,35 @@ def main():
         reply_check('healthstone_to_mage', MAGE, 'say', f'{MAGE[1]}, can I get a healthstone?',
                     "can't make healthstones")
 
-        # 20. Inventory failure: with no free bag slot the mage refuses before opening a trade.
+        # 20-24. Buffs (no paladin blessings). The druid joins only now: its normal party
+        # healing would otherwise heal the player before the heal scenarios ask. The player
+        # turns off the bots' own buff loops (a Playerbots command) and clears their auras, so
+        # the requested buff, not the loop, is what lands.
+        client.say(wow.CHAT_SAY, f'.playerbots bot add {DRUID[1]}')
+        time.sleep(8)
+        client.invite(DRUID[1])
+        time.sleep(6)
+        gm(f'.summon {DRUID[1]}', 3)
+        for bot in (MAGE, DRUID):
+            client.say(wow.CHAT_WHISPER, 'nc -buff', bot[1])
+            time.sleep(2)
+        time.sleep(5)
+        client.select(client.guid)
+        gm('.unaura all', 2)
+        reply_check('buff_ai_whisper', MAGE, 'whisper', 'can I get AI?', 'there you go')
+        reply_check('buff_ai_already', MAGE, 'whisper', 'int pls', 'already have that')
+        client.select(client.guid)
+        gm('.unaura all', 2)
+        reply_check('buff_motw_party', DRUID, 'party', 'motw pls', 'there you go')
+        reply_check('buff_fort_asked_of_mage', MAGE, 'whisper', 'Fort me, please', "can't cast that one")
+        time.sleep(6)
+        drain_all()
+        rows_before = len(action_rows(first_action))
+        client.say(wow.CHAT_PARTY, 'can I get kings?')
+        time.sleep(12)
+        record('blessing_no_action', len(action_rows(first_action)) == rows_before)
+
+        # 25. Inventory failure: with no free bag slot the mage refuses before opening a trade.
         time.sleep(6)
         drain_all()
         gm('.save', 2.5)

@@ -23,7 +23,8 @@ enum class Intent : uint8_t
     HealRequester,
     ProvideSupplies,
     ProvideHealthstone,
-    OpenPortal
+    OpenPortal,
+    BuffRequester
 };
 
 enum class Supplies : uint8_t
@@ -69,6 +70,8 @@ inline Intent ParseIntent(std::string_view text)
         return Intent::ProvideHealthstone;
     if (text == "open_portal")
         return Intent::OpenPortal;
+    if (text == "buff_requester")
+        return Intent::BuffRequester;
     return Intent::None;
 }
 
@@ -93,7 +96,7 @@ inline bool IsWellFormed(Intent intent, Supplies supplies)
         return supplies == Supplies::None;
     if (intent == Intent::ProvideSupplies)
         return supplies != Supplies::None;
-    if (intent == Intent::ProvideHealthstone || intent == Intent::OpenPortal)
+    if (intent == Intent::ProvideHealthstone || intent == Intent::OpenPortal || intent == Intent::BuffRequester)
         return supplies == Supplies::None;
     return false;
 }
@@ -115,7 +118,102 @@ inline bool CanServe(Intent intent, uint8_t classId, bool hasHealStrategy)
         return IsSupplyClass(classId);
     if (intent == Intent::ProvideHealthstone)
         return classId == CLASS_ID_WARLOCK;
+    if (intent == Intent::BuffRequester) // the specific buff is checked against BuffClass in the executor
+        return classId == CLASS_ID_PRIEST || classId == CLASS_ID_MAGE || classId == CLASS_ID_DRUID;
     return false;
+}
+
+// ---------------------------------------------------------------------------
+// Requested buffs. Only single-type buffs that Playerbots' own buff loop also
+// treats as satisfied once present (paladin blessings are deliberately out:
+// one blessing per paladin per target makes the bot's loop overwrite them).
+// ---------------------------------------------------------------------------
+enum class Buff : uint8_t
+{
+    None,
+    Fortitude,
+    ArcaneIntellect,
+    MarkOfTheWild,
+    ShadowProtection,
+    Thorns,
+    ClassDefault   // "buff me": the asked bot's usual buff
+};
+
+inline Buff ParseBuff(std::string_view text)
+{
+    if (text == "fortitude")
+        return Buff::Fortitude;
+    if (text == "arcane_intellect")
+        return Buff::ArcaneIntellect;
+    if (text == "mark_of_the_wild")
+        return Buff::MarkOfTheWild;
+    if (text == "shadow_protection")
+        return Buff::ShadowProtection;
+    if (text == "thorns")
+        return Buff::Thorns;
+    if (text == "any")
+        return Buff::ClassDefault;
+    return Buff::None;
+}
+
+inline uint8_t BuffClass(Buff b)
+{
+    switch (b)
+    {
+        case Buff::Fortitude:
+        case Buff::ShadowProtection: return CLASS_ID_PRIEST;
+        case Buff::ArcaneIntellect: return CLASS_ID_MAGE;
+        case Buff::MarkOfTheWild:
+        case Buff::Thorns: return CLASS_ID_DRUID;
+        default: return 0;
+    }
+}
+
+// "buff me" resolves to the bot's own signature buff.
+inline Buff DefaultBuffFor(uint8_t classId)
+{
+    switch (classId)
+    {
+        case CLASS_ID_PRIEST: return Buff::Fortitude;
+        case CLASS_ID_MAGE: return Buff::ArcaneIntellect;
+        case CLASS_ID_DRUID: return Buff::MarkOfTheWild;
+        default: return Buff::None;
+    }
+}
+
+// Playerbots spell name (the "spell id" value resolves the highest known rank).
+inline char const* BuffSpellName(Buff b)
+{
+    switch (b)
+    {
+        case Buff::Fortitude: return "power word: fortitude";
+        case Buff::ArcaneIntellect: return "arcane intellect";
+        case Buff::MarkOfTheWild: return "mark of the wild";
+        case Buff::ShadowProtection: return "shadow protection";
+        case Buff::Thorns: return "thorns";
+        default: return "";
+    }
+}
+
+// Any of these auras already gives the buff (single or group version).
+inline char const* const* BuffAuraNames(Buff b)
+{
+    static char const* const fort[] = { "power word: fortitude", "prayer of fortitude", nullptr };
+    static char const* const intellect[] = { "arcane intellect", "arcane brilliance", "dalaran intellect",
+        "dalaran brilliance", nullptr };
+    static char const* const wild[] = { "mark of the wild", "gift of the wild", nullptr };
+    static char const* const shadow[] = { "shadow protection", "prayer of shadow protection", nullptr };
+    static char const* const thorns[] = { "thorns", nullptr };
+    static char const* const none[] = { nullptr };
+    switch (b)
+    {
+        case Buff::Fortitude: return fort;
+        case Buff::ArcaneIntellect: return intellect;
+        case Buff::MarkOfTheWild: return wild;
+        case Buff::ShadowProtection: return shadow;
+        case Buff::Thorns: return thorns;
+        default: return none;
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -253,6 +351,12 @@ enum class Outcome : uint8_t
     PortalTooFar,
     PortalFailed,
     PortalOpened,
+    AlreadyBuffed,
+    Buffed,
+    NotMyBuff,
+    BuffNotLearned,
+    BuffTooFar,
+    BuffFailed,
     TradeOpened,      // progress notice, not terminal
     Delivered,
     TradeCanceled,
@@ -296,6 +400,12 @@ inline char const* OutcomeId(Outcome o)
         case Outcome::PortalTooFar: return "portal_too_far";
         case Outcome::PortalFailed: return "portal_failed";
         case Outcome::PortalOpened: return "portal_opened";
+        case Outcome::AlreadyBuffed: return "already_buffed";
+        case Outcome::Buffed: return "buffed";
+        case Outcome::NotMyBuff: return "not_my_buff";
+        case Outcome::BuffNotLearned: return "buff_not_learned";
+        case Outcome::BuffTooFar: return "buff_too_far";
+        case Outcome::BuffFailed: return "buff_failed";
         case Outcome::TradeOpened: return "trade_opened";
         case Outcome::Delivered: return "delivered";
         case Outcome::TradeCanceled: return "trade_canceled";
@@ -307,7 +417,7 @@ inline char const* OutcomeId(Outcome o)
 inline bool IsSuccess(Outcome o)
 {
     return o == Outcome::AlreadyFull || o == Outcome::ToppedOff || o == Outcome::Delivered
-        || o == Outcome::PortalOpened;
+        || o == Outcome::PortalOpened || o == Outcome::AlreadyBuffed || o == Outcome::Buffed;
 }
 
 // Player-facing line for an outcome, or nullptr for outcomes that stay silent
@@ -344,7 +454,13 @@ inline char const* OutcomeReply(Outcome o, Supplies supplies)
         case Outcome::PortalInCombat: return "Can't open a portal in combat.";
         case Outcome::PortalTooFar: return "Come over to me and ask again, I'll open it here.";
         case Outcome::PortalFailed: return "I couldn't open the portal.";
-        case Outcome::PortalOpened: return nullptr; // names the city: see PortalOpenedReply
+        case Outcome::PortalOpened: return nullptr; // names the city (built in the executor)
+        case Outcome::AlreadyBuffed: return "You already have that.";
+        case Outcome::Buffed: return "There you go.";
+        case Outcome::NotMyBuff: return "I can't cast that one.";
+        case Outcome::BuffNotLearned: return "I haven't learned that yet.";
+        case Outcome::BuffTooFar: return "You're too far away, come closer and ask again.";
+        case Outcome::BuffFailed: return "I couldn't cast that right now.";
         case Outcome::TradeOpened:
             if (supplies == Supplies::None)
                 return "Opening a trade with a healthstone.";

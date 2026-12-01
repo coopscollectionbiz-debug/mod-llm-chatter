@@ -26,7 +26,18 @@ import re
 
 logger = logging.getLogger(__name__)
 
-INTENTS = ('none', 'heal_requester', 'provide_supplies', 'provide_healthstone', 'open_portal')
+INTENTS = ('none', 'heal_requester', 'provide_supplies', 'provide_healthstone', 'open_portal', 'buff_requester')
+# Requested buffs (LLMChatterActionPolicy.h ParseBuff) and the words players use. Paladin
+# blessings are deliberately absent: Playerbots' own blessing loop would overwrite them.
+BUFFS = {
+    'fortitude': (r'fort', r'fortitude', r'stam(?:ina)?\s+buff', r'pw:?\s?f'),
+    'arcane_intellect': (r'ai', r'int', r'intellect', r'arcane\s+int(?:ellect)?'),
+    'mark_of_the_wild': (r'motw', r'gotw', r'mark\s+of\s+the\s+wild', r'gift\s+of\s+the\s+wild'),
+    'shadow_protection': (r'shadow\s+prot(?:ection)?', r'shadow\s+res(?:ist)?\s+buff'),
+    'thorns': (r'thorns',),
+}
+_BUFF_RES = {key: re.compile(r'\b(?:' + '|'.join(aliases) + r')\b') for key, aliases in BUFFS.items()}
+_ANY_BUFF = re.compile(r'\b(?:buff|buffs|rebuff)\b')
 SUPPLY_CHOICES = ('food', 'water', 'both')
 # Portal destinations the worldserver knows (LLMChatterActionPolicy.h ParseDestination), with the
 # names players actually type. Short aliases only count next to a portal word.
@@ -53,6 +64,7 @@ class ActionIntent:
     supplies: str = 'none'
     reason: str = ''
     destination: str = 'none'
+    buff: str = 'none'
 
     @property
     def is_action(self):
@@ -70,6 +82,12 @@ _GENERIC_SUPPLY = re.compile(r"\b(conjure[ds]?|refreshments?|mage\s+table|suppli
 # Warlock healthstones ("cookie" is the usual nickname; "hs" is left out, it also means hearthstone).
 _HEALTHSTONE = re.compile(r"\b(health\s?stones?|cookies?|lock\s+cookies?|warlock\s+cookies?)\b")
 _PORTAL = re.compile(r"\b(portals?|port|ports|tp|teleport)\b")
+_BUFF_CUE = re.compile(r"\b(buffs?|rebuff|fort|fortitude|stam(?:ina)?\s+buff|ai|int|intellect|motw|gotw|mark\s+of\s+the\s+wild"
+                       r"|gift\s+of\s+the\s+wild|shadow\s+prot(?:ection)?|thorns)\b")
+# "fort the tank", "buff Bob": somebody other than the speaker.
+_BUFF_OTHER = re.compile(
+    r"\b(?:buff|fort|motw|ai|int|thorns)\s+(?:the|him|her|them|my\s+\w+|our\s+\w+|everyone|everybody|tank|healer"
+    r"|group|party|raid|[a-z]+'s)\b")
 # Statements about what the speaker already has or does not need.
 _STATUS = re.compile(
     r"^(?:i(?:'ve| have)\s+(?:got|already)|i\s+(?:already|got|have)\b|i'm\s+(?:good|fine|full|set|ok)"
@@ -79,11 +97,11 @@ _STATUS = re.compile(
 _OFFER = re.compile(
     r"^(?:(?:hey|yo|so)[\s,]+)?(?:do\s+)?(?:(?:you|u)\s+)?(?:want|wanna|(?<=you )need|(?<=u )need)\s+"
     r"(?:(?:some|any|a|an|more|extra|my)\s+)?(?:food|water|drinks?|bread|heals?|healing|health\s?stones?|cookies?"
-    r"|portals?|port)\b")
+    r"|portals?|port|fort|fortitude|buffs?|motw|thorns)\b")
 _REQUEST_LEAD = re.compile(
     r"^(?:(?:hey|yo|hi|oi|ok|okay|so)[\s,]+)?(?:pl(?:ea)?se?|pls|plz|can|could|would|will|may|mind|got|any"
     r"|need|i\s+need|i\s+could\s+use|i'd\s+(?:like|love)|gimme|give|toss|throw|hook|spare|heal|top|patch"
-    r"|conjure|make|how\s+about|some|port|portal|tp|teleport)\b")
+    r"|conjure|make|how\s+about|some|port|portal|tp|teleport|buff|fort|motw)\b")
 # "heal the tank", "top off Bob": somebody other than the speaker.
 _HEAL_OTHER = re.compile(
     r"\b(?:heal|top\s+off|top\s+up|patch\s+up)\s+(?!(?:me|myself|pls|plz|please|now|real|quick|up|a\s+bit"
@@ -116,7 +134,7 @@ def lexical_gate(message):
     if not text:
         return False, 'empty'
     unquoted = _QUOTED.sub(' ', text)
-    cues = (_HEAL, _FOOD, _WATER, _GENERIC_SUPPLY, _HEALTHSTONE, _PORTAL)
+    cues = (_HEAL, _FOOD, _WATER, _GENERIC_SUPPLY, _HEALTHSTONE, _PORTAL, _BUFF_CUE)
     has_cue = any(cue.search(unquoted) for cue in cues)
     if not has_cue:
         quoted_cue = unquoted != text and any(cue.search(text) for cue in cues)
@@ -136,6 +154,7 @@ Decide whether the player is asking a companion, right now, to do one of these:
 - provide_supplies: hand the speaker conjured food and/or water (for example "got any water?", "can I get food?").
 - provide_healthstone: hand the speaker a warlock healthstone (for example "can I get a healthstone?", "cookie pls").
 - open_portal: open a mage portal for the speaker (for example "port to Stormwind?", "can I get a portal to Dal?").
+- buff_requester: cast a buff on the speaker (for example "Fort me, please", "can I get AI?", "motw pls", "buff me?").
 A request counts whether it is aimed at one companion or at the whole group ("anyone got water?",
 "can someone heal me?").
 Otherwise the intent is none. It is none when the player:
@@ -147,8 +166,11 @@ Otherwise the intent is none. It is none when the player:
 For provide_supplies, supplies is exactly what was asked for: "food", "water", or "both" when both are asked for.
 For open_portal, destination is the city named (stormwind, ironforge, darnassus, exodar, theramore, orgrimmar,
 undercity, thunder_bluff, silvermoon, stonard, shattrath, dalaran), or none when no city is named.
-Reply with JSON only: {{"intent": "none|heal_requester|provide_supplies|provide_healthstone|open_portal",
-"supplies": "none|food|water|both", "destination": "none|<city>"}}
+For buff_requester, buff is the one named: fortitude ("fort"), arcane_intellect ("AI", "int"),
+mark_of_the_wild ("motw"), shadow_protection ("shadow prot"), thorns,
+or any when the speaker just asks for a buff. Paladin blessings (kings, might, wisdom) are none.
+Reply with JSON only: {{"intent": "none|heal_requester|provide_supplies|provide_healthstone|open_portal|buff_requester",
+"supplies": "none|food|water|both", "destination": "none|<city>", "buff": "none|any|<buff>"}}
 
 Line: {message}"""
 
@@ -185,7 +207,20 @@ def parse_model_reply(raw):
     if intent == 'open_portal':
         destination = str(data.get('destination', 'none') or 'none').strip().lower().replace(' ', '_')
         return ActionIntent(intent, 'none', 'model', destination if destination in DESTINATIONS else 'none')
+    if intent == 'buff_requester':
+        buff = str(data.get('buff', 'any') or 'any').strip().lower().replace(' ', '_')
+        return ActionIntent(intent, 'none', 'model', buff=buff if buff in BUFFS else 'any')
     return ActionIntent(reason='model_none')
+
+
+def mentioned_buff(text):
+    """The one buff the words name, 'any' for a bare "buff me", or None."""
+    found = [key for key, pattern in _BUFF_RES.items() if pattern.search(text)]
+    if len(found) == 1:
+        return found[0]
+    if not found and _ANY_BUFF.search(text):
+        return 'any'
+    return None
 
 
 def mentioned_destination(text):
@@ -201,6 +236,14 @@ def reconcile(message, proposed):
     text = _QUOTED.sub(' ', _norm(message))
     if proposed.intent == 'provide_healthstone':
         return proposed if _HEALTHSTONE.search(text) else ActionIntent(reason='healthstone_not_mentioned')
+    if proposed.intent == 'buff_requester':
+        named = mentioned_buff(text)
+        if named is None:
+            return ActionIntent(reason='buff_not_mentioned')
+        if _BUFF_OTHER.search(text):
+            return ActionIntent(reason='buff_for_someone_else')
+        # The buff comes from the words; the model can never pick one nobody named.
+        return ActionIntent('buff_requester', 'none', 'model', buff=named)
     if proposed.intent == 'open_portal':
         if not _PORTAL.search(text):
             return ActionIntent(reason='portal_not_mentioned')
@@ -245,10 +288,12 @@ def queue_action(db, *, event_id, requester_guid, bot_guid, audience, action, co
     with db.cursor() as cursor:
         cursor.execute(
             """INSERT IGNORE INTO llm_chatter_bot_actions
-               (event_id, requester_guid, bot_guid, audience, channel, intent, supplies, destination, expires_at)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, NOW(6) + INTERVAL %s SECOND)""",
+               (event_id, requester_guid, bot_guid, audience, channel, intent, supplies, destination, buff,
+                expires_at)
+               VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, NOW(6) + INTERVAL %s SECOND)""",
             (event_id, requester_guid, bot_guid, audience.encode('utf-8'), channel, action.intent,
-             action.supplies, '' if action.destination == 'none' else action.destination, expiry))
+             action.supplies, '' if action.destination == 'none' else action.destination,
+             '' if action.buff == 'none' else action.buff, expiry))
         stored = cursor.rowcount == 1
     db.commit()
     return stored
@@ -261,6 +306,9 @@ CHANNELS = ('whisper', 'party', 'say')
 HEALING_CLASSES = {2, 5, 7, 11}   # paladin, priest, shaman, druid
 MAGE_CLASS = 8
 WARLOCK_CLASS = 9
+PRIEST_CLASS, DRUID_CLASS = 5, 11
+BUFF_CLASSES = {'fortitude': (PRIEST_CLASS,), 'shadow_protection': (PRIEST_CLASS,), 'arcane_intellect': (MAGE_CLASS,),
+                'mark_of_the_wild': (DRUID_CLASS,), 'thorns': (DRUID_CLASS,)}
 
 
 def address_of(message, names):
@@ -299,6 +347,12 @@ def choose_bot(action, bots, addressed=None):
         return next((b for b in bots if int(b.get('class') or 0) == MAGE_CLASS), None)
     if action.intent == 'provide_healthstone':
         return next((b for b in bots if int(b.get('class') or 0) == WARLOCK_CLASS), None)
+    if action.intent == 'buff_requester':
+        classes = BUFF_CLASSES.get(action.buff, (PRIEST_CLASS, MAGE_CLASS, DRUID_CLASS))
+        for wanted in classes:
+            bot = next((b for b in bots if int(b.get('class') or 0) == wanted), None)
+            if bot:
+                return bot
     return None
 
 

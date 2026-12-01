@@ -215,6 +215,26 @@ static void StonesAndPortals()
     CHECK(std::strcmp(OutcomeReply(Outcome::TradeOpened, Supplies::None), "Opening a trade with a healthstone.") == 0);
 }
 
+static void Buffs()
+{
+    CHECK(ParseIntent("buff_requester") == Intent::BuffRequester);
+    CHECK(ParseBuff("fortitude") == Buff::Fortitude && ParseBuff("any") == Buff::ClassDefault);
+    CHECK(ParseBuff("blessing_of_kings") == Buff::None);
+    CHECK(BuffClass(Buff::Fortitude) == CLASS_ID_PRIEST && BuffClass(Buff::ArcaneIntellect) == CLASS_ID_MAGE);
+    CHECK(BuffClass(Buff::MarkOfTheWild) == CLASS_ID_DRUID && BuffClass(Buff::Thorns) == CLASS_ID_DRUID);
+    CHECK(DefaultBuffFor(CLASS_ID_PRIEST) == Buff::Fortitude && DefaultBuffFor(CLASS_ID_DRUID) == Buff::MarkOfTheWild);
+    CHECK(DefaultBuffFor(CLASS_ID_PALADIN) == Buff::None); // no blessings
+    CHECK(std::strcmp(BuffSpellName(Buff::ArcaneIntellect), "arcane intellect") == 0);
+    // Group versions count as already buffed.
+    bool prayer = false;
+    for (char const* const* n = BuffAuraNames(Buff::Fortitude); *n; ++n)
+        prayer |= std::strcmp(*n, "prayer of fortitude") == 0;
+    CHECK(prayer);
+    CHECK(CanServe(Intent::BuffRequester, CLASS_ID_DRUID, false));
+    CHECK(!CanServe(Intent::BuffRequester, CLASS_ID_PALADIN, true));
+    CHECK(IsSuccess(Outcome::AlreadyBuffed) && IsSuccess(Outcome::Buffed) && !IsSuccess(Outcome::BuffFailed));
+}
+
 static void DuplicateDelivery()
 {
     Registry r;
@@ -253,6 +273,7 @@ int main()
     TradeEnd();
     BotSideAccept();
     StonesAndPortals();
+    Buffs();
     DuplicateDelivery();
     if (failures)
     {

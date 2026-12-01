@@ -129,7 +129,7 @@ def test_stored_row_holds_only_typed_fields():
                                   action=actions.ActionIntent('provide_supplies', 'water', 'model'), config={})
     sql, params = cursor.execute.call_args.args
     assert stored and 'INSERT IGNORE INTO llm_chatter_bot_actions' in sql
-    assert params == (300, 11, 21, b'whisper:1:11:21', 'whisper', 'provide_supplies', 'water', '', 15)
+    assert params == (300, 11, 21, b'whisper:1:11:21', 'whisper', 'provide_supplies', 'water', '', '', 15)
     cursor.rowcount = 0  # the same whisper event again
     assert not actions.queue_action(db, event_id=300, requester_guid=11, bot_guid=21, audience='whisper:1:11:21',
                                     action=actions.ActionIntent('provide_supplies', 'water'), config={})
@@ -262,8 +262,8 @@ def test_start_rechecks_eligibility_and_trading_rules_before_any_effect():
 def test_trusted_code_owns_spells_items_and_trades():
     text = _executor()
     # The row's columns are the only request data read from the database.
-    assert ('SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel, destination '
-            'FROM llm_chatter_bot_actions') in text
+    assert ('"SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel, destination, buff "\n'
+            '        "FROM llm_chatter_bot_actions "') in text
     holds = _function(text, 'bool AudienceHolds(')
     for binding in ('WhisperReactiveAudience(requester, bot)', 'ReactiveProcessEpochId()', 'group->GetGUID()'):
         assert binding in holds, binding
@@ -532,3 +532,73 @@ def test_portal_and_stone_execution_stays_in_trusted_code():
     assert '"create healthstone"' in _function(text, 'char const* CreateActionFor(')
     open_trade = _function(text, 'bool StepOpenTrade(')
     assert 'EQUIP_ERR_ITEM_MAX_LIMIT_CATEGORY_COUNT_EXCEEDED' in open_trade
+
+
+# ---------------------------------------------------------------------------
+# Buffs (paladin blessings deliberately excluded)
+# ---------------------------------------------------------------------------
+
+def buff(kind):
+    return json.dumps({'intent': 'buff_requester', 'supplies': 'none', 'buff': kind})
+
+
+@pytest.mark.parametrize('message, reply, kind', [
+    ('Fort me, please', buff('fortitude'), 'fortitude'),
+    ('can I get AI?', buff('arcane_intellect'), 'arcane_intellect'),
+    ('int pls', buff('arcane_intellect'), 'arcane_intellect'),
+    ('motw pls', buff('mark_of_the_wild'), 'mark_of_the_wild'),
+    ('can you shadow prot me?', buff('shadow_protection'), 'shadow_protection'),
+    ('thorns on me pls', buff('thorns'), 'thorns'),
+    ('buff me?', buff('any'), 'any'),
+    ('fort fell off, rebuff pls', buff('fortitude'), 'fortitude'),
+])
+def test_buff_requests(message, reply, kind):
+    result, _ = classify(message, reply)
+    assert (result.intent, result.buff) == ('buff_requester', kind)
+
+
+@pytest.mark.parametrize('message', ['I already have Fort', 'want fort?', 'can I get kings?', 'bless me with might pls'])
+def test_buff_non_requests_and_blessings_never_reach_the_model(message):
+    result, model = classify(message, buff('fortitude'))
+    assert not result.is_action
+    model.assert_not_called()
+
+
+def test_buff_words_decide_the_buff_and_the_target():
+    # The model cannot pick a buff nobody named.
+    assert classify('Fort me, please', buff('mark_of_the_wild'))[0].buff == 'fortitude'
+    for message in ('fort the tank pls', 'buff my pet?', 'can you buff everyone?'):
+        result, _ = classify(message, buff('fortitude'))
+        assert not result.is_action and result.reason == 'buff_for_someone_else', message
+
+
+def test_buffs_go_to_the_class_that_has_them():
+    priest = dict(bot_guid=30, bot_name='Lumi', **{'class': 5}, healer=False)
+    druid = dict(bot_guid=31, bot_name='Oak', **{'class': 11}, healer=False)
+    bots = [BOTS[2], priest, druid]   # mage, priest, druid
+    pick = lambda kind: actions.choose_bot(actions.ActionIntent('buff_requester', buff=kind), bots)['bot_name']
+    assert pick('fortitude') == 'Lumi' and pick('shadow_protection') == 'Lumi'
+    assert pick('arcane_intellect') == 'Vex'
+    assert pick('mark_of_the_wild') == 'Oak' and pick('thorns') == 'Oak'
+    assert pick('any') == 'Lumi'
+    assert actions.choose_bot(actions.ActionIntent('buff_requester', buff='fortitude'), [BOTS[2]]) is None
+
+
+def test_buff_row_stores_the_buff():
+    db = MagicMock()
+    cursor = db.cursor.return_value.__enter__.return_value
+    cursor.rowcount = 1
+    actions.queue_action(db, event_id=600, requester_guid=11, bot_guid=30, audience='whisper:1:11:30',
+                         action=actions.ActionIntent('buff_requester', 'none', 'model', buff='fortitude'), config={})
+    assert cursor.execute.call_args.args[1][8] == 'fortitude'
+
+
+def test_buff_execution_checks_before_casting_and_after():
+    step = _function(_executor(), 'bool StepBuff(')
+    cast = step.index('ai->CastSpell(spell, requester)')
+    for guard in ('Outcome::AlreadyBuffed', '"spell id"', 'Outcome::BuffTooFar', 'IsWithinLOSInMap(requester)',
+                  'CanCastSpell(spell, requester)'):
+        assert step.index(guard) < cast, guard
+    assert step.index('HasBuff(ai, requester, action.buff) ? Outcome::Buffed') < cast
+    start = _function(_executor(), 'void Start(uint32 id')
+    assert 'DefaultBuffFor(bot->getClass())' in start and 'BuffClass(action.buff) != bot->getClass()' in start

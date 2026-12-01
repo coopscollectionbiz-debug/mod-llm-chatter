@@ -1,6 +1,6 @@
 # Requested bot actions
 
-A real player can ask a playerbot in their group to do something, by whisper, in party chat, or in /say. Four requests are supported:
+A real player can ask a playerbot in their group to do something, by whisper, in party chat, or in /say. Five requests are supported:
 
 - **Heal the requester.** "can you top me off?" to a healer bot. The bot heals the speaker toward full health with Playerbots' own heal spells and stops when the speaker is full, the request expires, or the request stops being valid. If the speaker is already full, it casts nothing.
 - **Mage supplies.** "got any water?", "can I get food?", "could I get food and water?" to a mage bot. The mage uses conjured stacks it already carries, or conjures them through Playerbots' `conjure food` / `conjure water` actions. It then opens a normal trade window holding exactly the requested items. The player accepts or cancels the trade.
@@ -20,6 +20,26 @@ A real player can ask a playerbot in their group to do something, by whisper, in
   - It casts through `PlayerbotAI::CastSpell`. Rune of Portals (17032) is checked by the cast itself; a failed cast with no runes says "I'm out of Runes of Portals.".
   - It reports "Portal to Stormwind is up." only after finding the portal object it created. The core sets the owner and spell id on portal objects but never adds them to the caster's object list, so the executor matches the spell's `SPELL_EFFECT_TRANS_DOOR` object entry, owner and spell id nearby.
   - The player clicks the portal.
+- **Buff the requester.** "Fort me, please", "can I get AI?", "int pls", "motw pls", "can you shadow prot me?", "thorns on me pls", "buff me?".
+  - Supported buffs:
+
+    | Buff | Class | Playerbots spell name |
+    |---|---|---|
+    | Fortitude | priest | `power word: fortitude` |
+    | Shadow Protection | priest | `shadow protection` |
+    | Arcane Intellect | mage | `arcane intellect` |
+    | Mark of the Wild | druid | `mark of the wild` |
+    | Thorns | druid | `thorns` |
+
+  - "buff me" means the asked bot's signature buff: Fortitude, Arcane Intellect or Mark of the Wild.
+  - Paladin blessings are deliberately out. A paladin keeps one blessing per target, and Playerbots' own blessing loop (`BlessingOfKingsOnPartyAction` / Might targeting) would overwrite a requested blessing within seconds. "can I get kings?" is no action.
+  - The buff comes from the words; the model can't pick one. "fort the tank", "buff my pet" and "buff everyone" are someone else, so no action.
+  - The executor:
+    - Answers "You already have that." if the requester already has the buff or its group version (Prayer of Fortitude, Arcane Brilliance, Dalaran Intellect/Brilliance, Gift of the Wild, Prayer of Shadow Protection).
+    - Checks the bot has learned it, and that the requester is within 40 yd and in line of sight.
+    - Casts through `PlayerbotAI::CastSpell` (highest rank), and reports "There you go." only when the aura is on the requester.
+    - A bot of the wrong class answers "I can't cast that one.".
+  - These buffs agree with Playerbots' own buff loop: once present, the loop leaves them alone.
 
 The feature is off by default (`LLMChatter.Actions.Enable = 0`). With it off, whispers, party chat and /say behave exactly as before.
 
@@ -28,7 +48,7 @@ The feature is off by default (`LLMChatter.Actions.Enable = 0`). With it off, wh
 | Channel | Who can act | Which bot | Bot answers in |
 |---|---|---|---|
 | Whisper | the whispered bot | the whispered bot | whisper |
-| Party chat | bots in the speaker's group (the party event's eligible bots) | the bot named in the line ("Ash, top me off", "@Vex got water?", or the name anywhere as a word); otherwise a heal goes to a bot in the healer role (else a healing class), food/water and portals to a mage, healthstones to a warlock | party chat |
+| Party chat | bots in the speaker's group (the party event's eligible bots) | the bot named in the line ("Ash, top me off", "@Vex got water?", or the name anywhere as a word); otherwise a heal goes to a bot in the healer role (else a healing class), food/water, portals and Arcane Intellect to a mage, healthstones to a warlock, Fortitude/Shadow Protection to a priest, Mark of the Wild/Thorns to a druid ("buff me": priest, then mage, then druid) | party chat |
 | /say | the speaker's grouped bots within /say range (`CONFIG_LISTEN_RANGE_SAY`) | same rule as party, nearest first | /say |
 
 - Group-wide asks count as requests: "anyone got water?", "can someone heal me?". If no bot in the group can serve one, nothing acts and the line stays ordinary conversation.
@@ -170,7 +190,7 @@ FROM llm_chatter_bot_actions ORDER BY id DESC LIMIT 10;
 - The first pass found three real requests the gate blocked ("mind patching me up?", "drinks pls", "food and water please"), plus one model mistake on an offer ("want some water?"). All four were fixed and covered by unit tests.
 - Latency was p50 1.6 s and p95 7.9 s. One request out of 210 hit the 15 s client timeout, which counted as "no action".
 
-**Staging end-to-end** (`staging_actions_e2e.py` on `C:\WHE-Staging\Chatter2`, run 10, all 22 scenarios pass):
+**Staging end-to-end** (`staging_actions_e2e.py` on `C:\WHE-Staging\Chatter2`, run 12, all 27 scenarios pass):
 - The run used a staging worldserver built from this branch, a disposable database, the deterministic fake provider, and a headless 3.3.5a client.
 - Pass/fail is judged from game packets, saved bag counts, and the `llm_chatter_bot_actions` rows.
 
@@ -196,7 +216,14 @@ FROM llm_chatter_bot_actions ORDER BY id DESC LIMIT 10;
 | Whisper: "portal?" | "Where do you want a portal to?"; `portal_where` |
 | Whisper: "port to org?" (Alliance mage) | "I can't open a portal there."; `portal_wrong_faction` |
 | /say: "Auctioneer, can I get a healthstone?" (mage) | "I can't make healthstones."; `not_warlock` |
+| Whisper: "can I get AI?" to the mage | Arcane Intellect cast; aura confirmed on the player; "There you go."; `buffed` |
+| Whisper: "int pls" right after | "You already have that."; `already_buffed` |
+| Party: "motw pls" | the druid picked itself; Mark of the Wild confirmed; "There you go." in party; `buffed` |
+| Whisper: "Fort me, please" to the mage | "I can't cast that one."; `not_my_buff` |
+| Party: "can I get kings?" | no action, no row |
 | Backpack and bag full, "Got any water?" | "Your bags are full, make some room and ask again."; no trade opened; `requester_bags_full` |
+
+For the buff scenarios the druid joins the group last, and the player first runs `nc -buff` on the mage and druid and clears their own auras (`.unaura all`). Otherwise Playerbots' normal party healing and buffing gets there first and the requests correctly answer "already full" / "You already have that.".
 
 What earlier staging runs turned up, all fixed:
 - A trade the requester's bags could never hold. The core refused it without telling the player, and it sat until the timeout.
@@ -216,6 +243,7 @@ Two setup lessons from the same runs:
 
 | Request | Class | Source | Notes |
 |---|---|---|---|
+| Paladin blessing ("can I get might?") | paladin | blessing actions | needs a per-player "requested blessing" record inside Playerbots, or the paladin's own loop overwrites it; not planned |
 | Soulstone on me ("can I get a ss?") | warlock | `create soulstone` / `soulstone master` | bind to the requester instead of the master |
 | Summon ("sum me?") | warlock | Ritual of Summoning | needs two clickers and the target's accept |
 | Mage table ("drop a table") | mage | Ritual of Refreshment | group object, like a portal |

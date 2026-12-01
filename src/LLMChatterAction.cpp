@@ -71,7 +71,8 @@ enum class Phase : uint8
     OpenTrade,
     PlaceItems,
     AwaitTrade,
-    Portal
+    Portal,
+    Buff
 };
 
 enum class SupplyKind : uint8
@@ -100,6 +101,7 @@ struct RunningAction
     Intent intent = Intent::None;
     Supplies supplies = Supplies::None;
     Destination destination = Destination::None;
+    LLMChatterActionPolicy::Buff buff = LLMChatterActionPolicy::Buff::None;
     Phase phase = Phase::Heal;
 
     uint32 startedMs = 0;
@@ -214,7 +216,8 @@ bool Finish(RunningAction& action, Outcome outcome)
         action.channel == ActionChannel::Party ? "party" : action.channel == ActionChannel::Say ? "say" : "whisper",
         action.intent == Intent::HealRequester ? "heal_requester"
             : action.intent == Intent::ProvideHealthstone ? "provide_healthstone"
-            : action.intent == Intent::OpenPortal ? "open_portal" : "provide_supplies", action.botGuid,
+            : action.intent == Intent::OpenPortal ? "open_portal"
+            : action.intent == Intent::BuffRequester ? "buff_requester" : "provide_supplies", action.botGuid,
         action.requesterGuid, OutcomeId(outcome));
     _registry.Release(action.botGuid, action.id);
     return true;
@@ -594,6 +597,49 @@ bool StepPortal(RunningAction& action, Player* bot, Player* requester)
     return Finish(action, bot->HasItemCount(ITEM_RUNE_OF_PORTALS, 1) ? Outcome::PortalFailed : Outcome::PortalNoRunes);
 }
 
+// ---------------------------------------------------------------------------
+// Requested buff on the requester (single-type buffs only; see the policy).
+// ---------------------------------------------------------------------------
+bool HasBuff(PlayerbotAI* ai, Unit* target, LLMChatterActionPolicy::Buff buff)
+{
+    for (char const* const* name = BuffAuraNames(buff); *name; ++name)
+        if (ai->HasAura(*name, target))
+            return true;
+    return false;
+}
+
+bool StepBuff(RunningAction& action, Player* bot, Player* requester)
+{
+    PlayerbotAI* ai = GET_PLAYERBOT_AI(bot);
+    uint32 const now = getMSTime();
+    char const* const spell = BuffSpellName(action.buff);
+    if (action.casts)
+    {
+        if (bot->IsNonMeleeSpellCast(false))
+            return false;
+        // Reported only when the aura is actually on the requester.
+        return Finish(action, HasBuff(ai, requester, action.buff) ? Outcome::Buffed : Outcome::BuffFailed);
+    }
+    if (HasBuff(ai, requester, action.buff))
+        return Finish(action, Outcome::AlreadyBuffed);
+    if (!ai->GetAiObjectContext()->GetValue<uint32>("spell id", spell)->Get())
+        return Finish(action, Outcome::BuffNotLearned);
+    if (bot->GetMapId() != requester->GetMapId() || !bot->IsWithinDistInMap(requester, HEAL_RANGE)
+        || !bot->IsWithinLOSInMap(requester))
+        return Finish(action, Outcome::BuffTooFar);
+    if (bot->IsNonMeleeSpellCast(false))
+        return false;
+    if (ai->CanCastSpell(spell, requester) && ai->CastSpell(spell, requester))
+    {
+        action.casts = 1;
+        action.progressMs = now;
+        return false;
+    }
+    if (getMSTimeDiff(action.progressMs, now) < 2500)
+        return false; // global cooldown, a movement step, a mana tick
+    return Finish(action, Outcome::BuffFailed);
+}
+
 // Returns true once the action reached a terminal outcome.
 bool Step(RunningAction& action)
 {
@@ -612,12 +658,13 @@ bool Step(RunningAction& action)
         case Phase::PlaceItems: return StepPlaceItems(action, bot, requester);
         case Phase::AwaitTrade: return StepAwaitTrade(action, bot, requester);
         case Phase::Portal: return StepPortal(action, bot, requester);
+        case Phase::Buff: return StepBuff(action, bot, requester);
     }
     return true;
 }
 
 void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience, ActionChannel channel, Intent intent,
-    Supplies supplies, Destination destination)
+    Supplies supplies, Destination destination, LLMChatterActionPolicy::Buff buff)
 {
     RunningAction action;
     action.id = id;
@@ -626,6 +673,7 @@ void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience
     action.audience = std::move(audience);
     action.channel = channel;
     action.destination = destination;
+    action.buff = buff;
     action.intent = intent;
     action.supplies = supplies;
     action.startedMs = action.progressMs = action.phaseMs = getMSTime();
@@ -664,10 +712,23 @@ void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience
     if (!CanServe(intent, bot->getClass(), PlayerbotAI::IsHeal(bot)))
     {
         Finish(action, intent == Intent::HealRequester ? Outcome::NotHealer
-            : intent == Intent::ProvideHealthstone ? Outcome::NotWarlock : Outcome::NotMage);
+            : intent == Intent::ProvideHealthstone ? Outcome::NotWarlock
+            : intent == Intent::BuffRequester ? Outcome::NotMyBuff : Outcome::NotMage);
         return;
     }
-    if (intent == Intent::OpenPortal)
+    if (intent == Intent::BuffRequester)
+    {
+        // "buff me" means this bot's own buff; a named buff must be this class's.
+        if (action.buff == LLMChatterActionPolicy::Buff::ClassDefault)
+            action.buff = DefaultBuffFor(bot->getClass());
+        if (action.buff == LLMChatterActionPolicy::Buff::None || BuffClass(action.buff) != bot->getClass())
+        {
+            Finish(action, Outcome::NotMyBuff);
+            return;
+        }
+        action.phase = Phase::Buff;
+    }
+    else if (intent == Intent::OpenPortal)
         action.phase = Phase::Portal;
     else if (intent == Intent::ProvideSupplies || intent == Intent::ProvideHealthstone)
     {
@@ -721,7 +782,8 @@ void PollRequests()
 
     _fetchInFlight = true;
     std::string const sql = Acore::StringFormat(
-        "SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel, destination FROM llm_chatter_bot_actions "
+        "SELECT id, bot_guid, requester_guid, audience, intent, supplies, channel, destination, buff "
+        "FROM llm_chatter_bot_actions "
         "WHERE status='pending' AND expires_at > NOW(6) ORDER BY id LIMIT {}", ACTION_FETCH_LIMIT);
     Processor().AddCallback(CharacterDatabase.AsyncQuery(sql).WithCallback([](QueryResult result)
     {
@@ -735,7 +797,8 @@ void PollRequests()
             Field* f = result->Fetch();
             Start(f[0].Get<uint32>(), f[1].Get<uint32>(), f[2].Get<uint32>(), f[3].Get<std::string>(),
                 ParseChannel(f[6].Get<std::string>()), ParseIntent(f[4].Get<std::string>()),
-                ParseSupplies(f[5].Get<std::string>()), ParseDestination(f[7].Get<std::string>()));
+                ParseSupplies(f[5].Get<std::string>()), ParseDestination(f[7].Get<std::string>()),
+                ParseBuff(f[8].Get<std::string>()));
         } while (result->NextRow());
         _registry.TrimSeen(4096);
     }));
@@ -750,7 +813,8 @@ std::unordered_map<uint32, uint32> _sayCooldownMs; // requester low guid -> last
 bool HasActionWords(std::string const& lower)
 {
     static char const* const words[] = { "heal", "top", "patch", "hp", "health", "food", "water", "drink",
-        "eat", "bread", "conjure", "refresh", "muffin", "biscuit", "stone", "cookie", "port", "tp", "teleport" };
+        "eat", "bread", "conjure", "refresh", "muffin", "biscuit", "stone", "cookie", "port", "tp", "teleport", "buff", "fort", "motw", "gotw", "wild", "thorns", "intellect",
+        "ai", "int", "shadow" };
     return std::any_of(std::begin(words), std::end(words),
         [&lower](char const* word) { return lower.find(word) != std::string::npos; });
 }

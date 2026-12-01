@@ -53,6 +53,10 @@ class FixtureHandler(BaseHTTPRequestHandler):
             water = any(w in whisper for w in ("water", "drink"))
             if any(w in whisper for w in ("top me off", "heal me")):
                 intent = {"intent": "heal_requester", "supplies": "none"}
+            elif any(w in whisper for w in ("motw", "fort", " ai", "int ", "buff")):
+                buff = ("mark_of_the_wild" if "motw" in whisper else "fortitude" if "fort" in whisper
+                        else "arcane_intellect" if (" ai" in whisper or "int " in whisper) else "any")
+                intent = {"intent": "buff_requester", "supplies": "none", "buff": buff}
             elif any(w in whisper for w in ("healthstone", "cookie")):
                 intent = {"intent": "provide_healthstone", "supplies": "none"}
             elif any(w in whisper for w in ("portal", "port ")):
