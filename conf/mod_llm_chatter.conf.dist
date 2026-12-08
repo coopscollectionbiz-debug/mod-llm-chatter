@@ -763,11 +763,24 @@ LLMChatter.ZoneIntrusion.Enable = 1
 LLMChatter.GroupChatter.GreetingsPerMinute = 3
 
 #
+#   LLMChatter.GroupChatter.GreetingsPerFiveMinutes
+#       Most join lines (greetings, welcomes and composition comments) one
+#       group hears in any five minutes. A raid filling up slowly stays
+#       under the per-minute limit; this stops it hearing a hello every
+#       few seconds for minutes on end.
+#       Format: whole number; 0 disables this limit.
+#       Default: 4
+#       [BRIDGE]
+#
+LLMChatter.GroupChatter.GreetingsPerFiveMinutes = 4
+
+#
 #   LLMChatter.GroupChatter.JoinBatchGreeters
 #       Bots that greet per join batch (several bots joining within
 #       JoinDebounceSec). The rest of the batch joins quietly, with no
-#       model call; the welcome from an existing member then shares the
-#       GreetingsPerMinute budget. Stops a raid filling up from hearing
+#       model call. The welcome from an existing member and the group
+#       composition comment share the GreetingsPerMinute and
+#       GreetingsPerFiveMinutes budgets, for single joins too. Stops a raid filling up from hearing
 #       several near-identical "hi all, what's the plan" lines.
 #       Format: whole number; 0 = every bot in the batch may greet and
 #       the welcome is not budgeted (behaviour before 2.0).

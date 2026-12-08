@@ -248,6 +248,17 @@ def _is_whisper(*hints):
     return any('whisper' in str(h or '') for h in hints)
 
 
+def is_private(label=''):
+    """True when the model call being made belongs to a private whisper.
+
+    Works whether or not the eval log is enabled: it reads the label, the
+    dispatched event and the open event scope. The request log uses it too.
+    """
+    current = getattr(_local, 'scope', None)
+    return bool((current is not None and current.whisper)
+                or _is_whisper(label, _dispatch_info(label).get('event_type')))
+
+
 def _content(text, whisper):
     if text is None:
         return None

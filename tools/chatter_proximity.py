@@ -1809,7 +1809,8 @@ def handle_proximity_player_say(
     player_message = extra.get(
         'player_message', ''
     )
-    if not player_message:
+    from chatter_group import is_addon_announcement
+    if not player_message or is_addon_announcement(player_message):
         _mark_event(db, event_id, 'skipped')
         return False
 

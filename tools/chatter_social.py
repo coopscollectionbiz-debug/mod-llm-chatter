@@ -301,6 +301,9 @@ def decide_party(message, bots, other_humans=(), history=(), player_guid=0, inte
     # command_authority: what this sender can make the group's bots run.
     if _is_playerbot_command(message or '', command_authority):
         return Decision(False, reason='playerbot_command')
+    from chatter_group import is_addon_announcement
+    if is_addon_announcement(message):
+        return Decision(False, reason='addon_message')
     history = list(history or ())
     moved_on = party_superseded(history, player_guid, message)
     if moved_on:
@@ -359,6 +362,9 @@ def decide_general(message, history=(), player_guid=0):
     from chatter_group import _is_playerbot_command
     if _is_playerbot_command(message or ''):
         return Decision(False, reason='playerbot_command')
+    from chatter_group import is_addon_announcement
+    if is_addon_announcement(message):
+        return Decision(False, reason='addon_message')
     history = list(history or ())
     moved_on = party_superseded(history, player_guid, message)
     if moved_on:

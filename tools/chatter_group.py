@@ -457,6 +457,27 @@ def looks_like_prose(message: str) -> bool:
     return '?' in text or len(text.split()) >= 3
 
 
+# Lines a player's addon posts for them (quest progress, boss timers, meter
+# reports). The player didn't say them, so no bot answers them. Live logs
+# 2026-11: 13 of 25 party replies were to "{rt1} Questie: 8/8 Tough Wolf
+# Meat for [Dwarven Outfitters]!".
+_RAID_ICONS = r'(?:\s*\{(?:rt[1-8]|star|circle|diamond|triangle|moon|square|cross|x|skull)\}\s*)*'
+_ADDON_TAG = re.compile(
+    r'^' + _RAID_ICONS + r'[<\[(]?\s*(?:questie|questhelper|details!?|recount|skada|dbm|deadly boss mods|'
+    r'bigwigs|rclootcouncil|omen|gtfo|autobar)\s*[>\])]?\s*[:!>\-]', re.I)
+_QUEST_PROGRESS = re.compile(
+    r'^' + _RAID_ICONS + r'(?:[\w\' ]{1,30}:\s*)?\d+\s*/\s*\d+\s+[^\n]{1,80}?\s+(?:for|in)\s+\[[^\]]+\]', re.I)
+_QUEST_EVENT = re.compile(
+    r'^' + _RAID_ICONS + r'(?:quest (?:accepted|completed?|abandoned)|completed quest|objective complete)\s*:?\s*\[',
+    re.I)
+
+
+def is_addon_announcement(message: str) -> bool:
+    """True for an addon-generated chat line rather than something the player typed."""
+    text = re.sub(r'\|c[0-9a-fA-F]{8}\|H[^|]*\|h(\[[^\]]*\])\|h\|r', r'\1', message or '').strip()
+    return bool(text and (_ADDON_TAG.match(text) or _QUEST_PROGRESS.match(text) or _QUEST_EVENT.match(text)))
+
+
 def _is_playerbot_command(message: str, authority=None) -> bool:
     """Check if a message is a playerbot command that keeps Chatter out.
 
@@ -1888,6 +1909,9 @@ def process_group_player_msg_event(
     if _is_playerbot_command(raw_player_message, extra_data.get('command_authority')):
         _mark_event(db, event_id, 'skipped')
         return False
+    if is_addon_announcement(raw_player_message):
+        _mark_event(db, event_id, 'skipped')
+        return False
 
     link_context = ""
     player_message, link_context = (
@@ -2269,7 +2293,7 @@ def _maybe_queue_player_msg_memory(
         return
     if len(msg) > max_len:
         return
-    if _is_playerbot_command(msg):
+    if _is_playerbot_command(msg) or is_addon_announcement(msg):
         return
     # Skip URL-only messages
     import re as _re
@@ -2518,6 +2542,24 @@ def _try_second_bot_response(
     )
 
 
+def _join_chatter_slot(group_id, config):
+    """A welcome or composition comment after a join is join chatter too.
+
+    It takes a slot from the group's GreetingsPerMinute budget, as the batch
+    welcome already did. Live 2026-12-02: a raid filling up heard ten join lines
+    in three minutes (five in eight seconds) because single-join welcomes and
+    composition comments bypassed the budget. JoinBatchGreeters 0 restores the
+    old, unbudgeted behaviour.
+    """
+    try:
+        if int(config.get('LLMChatter.GroupChatter.JoinBatchGreeters', 1)) <= 0:
+            return True
+    except (TypeError, ValueError):
+        pass
+    from chatter_variety import greeting_slot
+    return greeting_slot(group_id, config)
+
+
 def _welcome_from_existing_bot(
     db, client, config, group_id,
     new_bot_guid, new_bot_name,
@@ -2532,6 +2574,8 @@ def _welcome_from_existing_bot(
         db, group_id, new_bot_guid
     )
     if not other:
+        return
+    if not _join_chatter_slot(group_id, config):
         return
 
     wb_guid = other['guid']
@@ -2816,6 +2860,8 @@ def _maybe_comment_on_composition(
     if not role_summary or not role_info:
         return
     if role_info.get('total', 0) < 2:
+        return
+    if not _join_chatter_slot(group_id, config):
         return
 
     speaker_talent = _maybe_talent_context(
