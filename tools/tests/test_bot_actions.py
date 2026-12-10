@@ -255,7 +255,7 @@ def test_start_rechecks_eligibility_and_trading_rules_before_any_effect():
     start = _function(_executor(), 'void Start(uint32 id')
     admit = start.index('_registry.Admit(')
     assert start.index('IsWellFormed(') < admit < start.index('ValidatePair(') < start.index('CanServe(')
-    assert 'enableRandomBotTrading == 0' in start
+    assert 'EnableRandomBotTrading == 0' in start
     assert 'Admission::DuplicateActive' in start and 'Admission::AlreadySeen' in start
 
 
