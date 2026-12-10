@@ -1074,6 +1074,23 @@ def _has_urgent_event_backlog(db, urgent_floor):
     )
 
 
+def _poll_delay(
+    players_online, work_in_flight,
+    active_interval, idle_interval,
+):
+    """Seconds to wait before the next main-loop pass.
+
+    A fixed fast poll burns CPU on an empty server, and the
+    configured interval applied unconditionally adds itself to
+    every direct player reply. Stay fast while anyone is online
+    or work is still in flight; fall back to the configured
+    interval only when the server is genuinely idle.
+    """
+    if players_online or work_in_flight:
+        return active_interval
+    return idle_interval
+
+
 def _has_pending_legacy_requests(db):
     """Check whether the legacy ambient queue has pending work."""
     cursor = db.cursor()
@@ -1452,6 +1469,30 @@ def main():
     poll_interval = int(config.get(
         'LLMChatter.Bridge.PollIntervalSeconds', 3
     ))
+    # Cadence used while the server is busy. Direct player
+    # chat is picked up on this interval, so it stays well
+    # below a second; the configured interval above applies
+    # only once nothing is happening.
+    try:
+        active_poll_interval = float(config.get(
+            'LLMChatter.Bridge.ActivePollIntervalSeconds', 0.2
+        ))
+    except (TypeError, ValueError):
+        active_poll_interval = 0.2
+    if active_poll_interval <= 0:
+        active_poll_interval = 0.2
+    active_poll_interval = min(
+        active_poll_interval, float(poll_interval)
+    )
+    # Tone regeneration runs on its own cadence instead of
+    # being resubmitted as soon as the last pass finishes.
+    try:
+        tone_regen_interval = int(config.get(
+            'LLMChatter.Bridge.ToneRegenIntervalSeconds', 60
+        ))
+    except (TypeError, ValueError):
+        tone_regen_interval = 60
+    last_tone_regen = 0
 
     # Max concurrent event workers
     try:
@@ -2052,6 +2093,10 @@ def main():
     tone_regen_future = None
     # Track online→offline transition for full wipe
     was_players_online = True
+    # Assume company until proven otherwise: if the first
+    # database check fails we would rather poll quickly than
+    # leave a player waiting on a stale idle interval.
+    players_online = True
 
     def _harvest_future(f, name):
         """Consume any unexpected worker failure."""
@@ -2234,9 +2279,16 @@ def main():
                 # RSS only refreshes shared data in an existing background worker.
                 schedule_refresh(executor, active=players_online)
 
-                # Legacy requests (General ambient chatter)
-                # Runs freely every cycle — no deferral
-                if players_online and not legacy_future:
+                # Legacy requests (General ambient chatter).
+                # A cheap backlog check on the connection the
+                # loop already holds avoids a worker opening a
+                # new DB connection every pass when the queue
+                # is empty.
+                if (
+                    players_online
+                    and not legacy_future
+                    and _has_pending_legacy_requests(db)
+                ):
                     # ...except while delivery is behind.
                     if not delivery_pressure:
                         legacy_future = (
@@ -2251,7 +2303,10 @@ def main():
                 if (
                     players_online
                     and not tone_regen_future
+                    and current_time - last_tone_regen
+                    >= tone_regen_interval
                 ):
+                    last_tone_regen = current_time
                     tone_regen_future = (
                         executor.submit(
                             _run_in_worker,
@@ -2393,11 +2448,23 @@ def main():
                     except Exception:
                         pass
 
-            # Fast poll so player messages are
-            # picked up quickly. Background tasks
-            # self-rate-limit via their own
-            # last_X / interval checks.
-            time.sleep(0.2)
+            # Stay fast while anyone is online or work is
+            # still in flight, and fall back to
+            # Bridge.PollIntervalSeconds only when the
+            # server is idle. Background tasks self-rate-limit
+            # via their own last_X / interval checks.
+            work_in_flight = bool(
+                active_futures
+                or precache_future
+                or idle_chatter_future
+                or bot_question_future
+                or legacy_future
+                or tone_regen_future
+            )
+            time.sleep(_poll_delay(
+                players_online, work_in_flight,
+                active_poll_interval, poll_interval,
+            ))
 
         except KeyboardInterrupt:
             executor.shutdown(wait=False)
