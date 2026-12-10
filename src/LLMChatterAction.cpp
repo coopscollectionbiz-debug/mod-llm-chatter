@@ -877,14 +877,14 @@ void HandlePlayerSayActionRequest(Player* player, uint32 type, uint32 language, 
         if (!list.empty())
             list += ",";
         list += Acore::StringFormat("{{\"bot_guid\":{},\"bot_name\":\"{}\",\"class\":{},\"healer\":{}}}",
-            bot->GetGUID().GetCounter(), JsonEscape(bot->GetName()), uint32(bot->getClass()),
+            bot->GetGUID().GetCounter(), ChatterJsonEscape(bot->GetName()), uint32(bot->getClass()),
             PlayerbotAI::IsHeal(bot) ? "true" : "false");
     }
     std::string const extra = Acore::StringFormat(
         "{{\"reactive_audience\":\"say:{}:{}\",\"reactive_turn\":\"{}\",\"player_name\":\"{}\","
         "\"player_message\":\"{}\",\"bots\":[{}]}}",
-        ReactiveProcessEpochId(), requesterLow, NewReactiveTurn(), JsonEscape(player->GetName()), JsonEscape(text),
-        list);
+        ReactiveProcessEpochId(), requesterLow, NewReactiveTurn(), ChatterJsonEscape(player->GetName()),
+        ChatterJsonEscape(text), list);
     QueueChatterEvent("bot_action_say", "player", player->GetZoneId(), player->GetMapId(),
         GetChatterEventPriority("bot_action_say"), "", requesterLow, player->GetName(), 0, "", 0,
         EscapeString(extra), 0, sLLMChatterConfig->_whisperExpirySeconds, false);

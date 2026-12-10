@@ -759,12 +759,12 @@ private:
                         "\"transport_entry\":"
                         + std::to_string(entry) + ","
                         "\"transport_name\":\""
-                        + JsonEscape(info.fullName) + "\","
+                        + ChatterJsonEscape(info.fullName) + "\","
                         "\"destination\":\""
-                        + JsonEscape(info.destination)
+                        + ChatterJsonEscape(info.destination)
                         + "\","
                         "\"transport_type\":\""
-                        + JsonEscape(info.transportType)
+                        + ChatterJsonEscape(info.transportType)
                         + "\","
                         "\"verified_bots\":"
                         + verifiedJson + "}";
@@ -942,7 +942,7 @@ private:
                     R"({{"guid":{},"name":"{}",)"
                     R"("zone_id":{},"map_id":{}}})",
                     participant->GetGUID().GetCounter(),
-                    JsonEscape(participant->GetName()),
+                    ChatterJsonEscape(participant->GetName()),
                     participant->GetZoneId(),
                     participant->GetMapId());
             }
@@ -958,13 +958,13 @@ private:
                 R"("team":"{}",)"
                 R"("zone_id":{}}})",
                 guildId,
-                JsonEscape(guildName),
-                JsonEscape(speaker->GetName()),
+                ChatterJsonEscape(guildName),
+                ChatterJsonEscape(speaker->GetName()),
                 isConversation
                     ? "conversation"
                     : "statement",
                 participantsJson,
-                JsonEscape(mates),
+                ChatterJsonEscape(mates),
                 teamName,
                 speaker->GetZoneId());
 
@@ -1097,8 +1097,8 @@ private:
                 R"("zone_id":{},)"
                 R"("difficulty":"{}"}})",
                 groupId,
-                JsonEscape(player->GetName()),
-                JsonEscape(map->GetMapName()),
+                ChatterJsonEscape(player->GetName()),
+                ChatterJsonEscape(map->GetMapName()),
                 player->GetZoneId(),
                 diffStr);
 

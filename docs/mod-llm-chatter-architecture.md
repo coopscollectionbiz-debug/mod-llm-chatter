@@ -843,7 +843,7 @@ This asymmetry is known and acceptable in the shipped source state.
 `LLMChatterShared.cpp` owns cross-domain helpers such as:
 
 - `EscapeString()`
-- `JsonEscape()`
+- `ChatterJsonEscape()`
 - `GetZoneName()`
 - `GetChatterClassName()`
 - `GetRaceName()`

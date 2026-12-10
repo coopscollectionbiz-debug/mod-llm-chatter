@@ -67,7 +67,8 @@ std::string BotJson(Player* bot)
         "\"role\":\"{}\",\"tgt\":{}}}",
         bot->GetGUID().GetCounter(), bot->IsAlive() ? 1 : 0, bot->IsInCombat() ? 1 : 0,
         int32(std::lround(bot->GetHealthPct())), uint32(power), PowerPct(bot, power), WorldJson(bot),
-        int32(bot->GetPositionX()), int32(bot->GetPositionY()), JsonEscape(GetChatterBotRoleName(bot)), targetEntry);
+        int32(bot->GetPositionX()), int32(bot->GetPositionY()), ChatterJsonEscape(GetChatterBotRoleName(bot)),
+        targetEntry);
 }
 } // namespace
 
@@ -131,7 +132,7 @@ std::string BuildReactiveLiveJson(Player* anchor, std::vector<Player*> const& bo
                     continue;
                 json += Acore::StringFormat("{}{{\"g\":{},\"s\":{},\"e\":{},\"n\":\"{}\",\"yd\":{}}}",
                     rares++ ? "," : "", bot->GetGUID().GetCounter(), creature->GetSpawnId(),
-                    creature->GetEntry(), JsonEscape(creature->GetName()),
+                    creature->GetEntry(), ChatterJsonEscape(creature->GetName()),
                     int32(bot->GetDistance(creature)));
                 break;
             }

@@ -85,12 +85,12 @@ void HandlePlayerWhisperToBot(Player* sender, Player* bot, std::string const& me
     StoreReactiveChat(audience, sender, false, text);
 
     std::string extraData = "{"
-        "\"reactive_audience\":\"" + JsonEscape(audience) + "\","
+        "\"reactive_audience\":\"" + ChatterJsonEscape(audience) + "\","
         "\"reactive_turn\":\"" + NewReactiveTurn() + "\","
-        "\"player_name\":\"" + JsonEscape(sender->GetName()) + "\","
-        "\"player_message\":\"" + JsonEscape(text) + "\","
+        "\"player_name\":\"" + ChatterJsonEscape(sender->GetName()) + "\","
+        "\"player_message\":\"" + ChatterJsonEscape(text) + "\","
         "\"bot_guid\":" + std::to_string(bot->GetGUID().GetCounter()) + ","
-        "\"bot_name\":\"" + JsonEscape(bot->GetName()) + "\"";
+        "\"bot_name\":\"" + ChatterJsonEscape(bot->GetName()) + "\"";
     std::string const live = BuildReactiveLiveJson(bot, {bot}, MessageMentionsRare(text));
     if (!live.empty())
         extraData += "," + live;
