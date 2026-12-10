@@ -172,7 +172,7 @@ Channel* EnsureBotInChatChannel(
         // channel has no member entry for it (Channel::JoinChannel then returns
         // early only when the channel has it, so the stale list entry would
         // stay). Drop the stale entry so the join below re-adds both views.
-        if (bot->IsInChannel(joinChan)
+        if (LLMChatterChannelCompat::IsInChannel(bot, joinChan)
             && !LLMChatterChannelCompat::CanSpeakOrUnknown(
                 joinChan, bot->GetGUID()))
             bot->LeftChannel(joinChan);
@@ -1246,7 +1246,7 @@ public:
                 [channel](Player* b) {
                     if (!CanSpeakInGeneralChannel(b))
                         return true;
-                    return b->IsInChannel(channel)
+                    return LLMChatterChannelCompat::IsInChannel(b, channel)
                         && !LLMChatterChannelCompat::CanSpeakOrUnknown(
                             channel, b->GetGUID());
                 }),

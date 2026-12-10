@@ -579,7 +579,7 @@ static DeliveryOutcome DeliverRow(
                 for (auto const& [name, candidate] : manager->GetChannels())
                 {
                     if (candidate && candidate->GetChannelId() == ChatChannelId::GENERAL &&
-                        source->IsInChannel(candidate) &&
+                        LLMChatterChannelCompat::IsInChannel(source, candidate) &&
                         LLMChatterDeliveryPolicy::MatchesReactiveAudience(row.reactiveAudience,
                             GeneralReactiveAudience(source, candidate->GetName()),
                             GeneralReactiveAudience(bot, candidate->GetName())))
@@ -604,7 +604,7 @@ static DeliveryOutcome DeliverRow(
             }
             if (!withinDeadline())
                 return DeliveryOutcome::Expired;
-            bool const listedBefore = bot->IsInChannel(destination);
+            bool const listedBefore = LLMChatterChannelCompat::IsInChannel(bot, destination);
             if (!listedBefore)
                 destination->JoinChannel(bot, "");
             if (!LLMChatterChannelCompat::CanSpeakOrUnknown(destination, bot->GetGUID()))
@@ -613,7 +613,8 @@ static DeliveryOutcome DeliverRow(
                 LOG_INFO("module",
                     "[LLMChatter] General speaker refused by channel: bot={} listed_before={} "
                     "listed_after={} channel_players={} team={} zone={} level={}",
-                    bot->GetGUID().GetCounter(), listedBefore ? 1 : 0, bot->IsInChannel(destination) ? 1 : 0,
+                    bot->GetGUID().GetCounter(), listedBefore ? 1 : 0,
+                    LLMChatterChannelCompat::IsInChannel(bot, destination) ? 1 : 0,
                     destination->GetNumPlayers(), static_cast<uint32>(bot->GetTeamId()), bot->GetZoneId(),
                     bot->GetLevel());
                 dropReasonOut = "reactive_speaker_cannot_use_channel";
@@ -1224,7 +1225,7 @@ static DeliveryOutcome DeliverRow(
                                 if (ch->GetName()
                                     != exactName)
                                     continue;
-                                if (!bot->IsInChannel(
+                                if (!LLMChatterChannelCompat::IsInChannel(bot,
                                         ch))
                                     continue;
                                 // Bot-initiated General lines (ambient talk, RSS

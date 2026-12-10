@@ -1113,7 +1113,7 @@ bool IsPlayerBot(Player* player)
         return false;
 
     WorldSession* session = player->GetSession();
-    if (session && session->IsBot())
+    if (session && session->IsHeadless())
         return true;
 
     PlayerbotAI* ai = GET_PLAYERBOT_AI(player);
@@ -1122,7 +1122,7 @@ bool IsPlayerBot(Player* player)
 
     // During playerbot login, the synthetic bot
     // WorldSession exists before PlayerbotAI master
-    // state is always available. Session::IsBot()
+    // state is always available. IsHeadless()
     // handles that timing window. A user-controlled
     // self-bot uses a real client session and sets
     // master == bot, so IsSelfBot() keeps it in
@@ -1798,7 +1798,7 @@ bool CanSpeakInGeneralChannel(Player* bot)
         // member list and mute flag). The player's channel list alone admitted
         // a bot the channel did not have, which delivery then refused as
         // reactive_speaker_cannot_use_channel (staging, 2026-11-29).
-        return bot->IsInChannel(channel)
+        return LLMChatterChannelCompat::IsInChannel(bot, channel)
             && LLMChatterChannelCompat::CanSpeakOrUnknown(
                 channel, bot->GetGUID());
     }

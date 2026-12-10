@@ -84,9 +84,10 @@ def main():
     if rss_db.exists():
         rss_db.unlink()
     try:
-        set_keys(bots_conf, {'AiPlayerbot.RandomBotAutologin': '1', 'AiPlayerbot.MinRandomBots': '40',
-                             'AiPlayerbot.MaxRandomBots': '40', 'AiPlayerbot.RandomBotsPerInterval': '40',
-                             'AiPlayerbot.EnablePeriodicOnlineOffline': '0'})
+        # Playerbots.* keys (#2854). Min = Max keeps the bot count constant, which is what the removed
+        # AiPlayerbot.EnablePeriodicOnlineOffline = 0 (#2774) used to ensure.
+        set_keys(bots_conf, {'Playerbots.RandomBotAutologin': '1', 'Playerbots.MinRandomBots': '40',
+                             'Playerbots.MaxRandomBots': '40', 'Playerbots.RandomBotsPerInterval': '40'})
         set_keys(world_conf, {'LLMChatter.TriggerChance': '100', 'LLMChatter.CityTriggerChance': '100',
                               'LLMChatter.TriggerIntervalSeconds': '20', 'LLMChatter.ConversationChance': '0',
                               'LLMChatter.GeneralChat.ReactionChance': '40',

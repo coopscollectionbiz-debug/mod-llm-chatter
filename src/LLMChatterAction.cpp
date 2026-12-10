@@ -734,7 +734,7 @@ void Start(uint32 id, uint32 botGuid, uint32 requesterGuid, std::string audience
     {
         // Playerbots' TradeStatusAction cancels every trade from a random bot
         // when random-bot trading is off; refuse before conjuring anything.
-        if (sPlayerbotAIConfig.enableRandomBotTrading == 0
+        if (sPlayerbotAIConfig.EnableRandomBotTrading == 0
             && (sRandomPlayerbotMgr.IsRandomBot(bot) || sRandomPlayerbotMgr.IsAddclassBot(bot)))
         {
             Finish(action, Outcome::TradingDisabled);

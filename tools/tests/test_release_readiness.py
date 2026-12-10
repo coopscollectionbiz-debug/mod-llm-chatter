@@ -23,10 +23,11 @@ def test_selector_applies_the_delivery_rule_to_the_askers_channel():
     i = PLAYER.index('[channel](Player* b) {')
     body = PLAYER[i:i + 500]
     assert 'CanSpeakInGeneralChannel(b)' in body
-    assert re.search(r'b->IsInChannel\(channel\)\s*&& !LLMChatterChannelCompat::CanSpeakOrUnknown\(\s*channel, '
+    assert re.search(r'LLMChatterChannelCompat::IsInChannel\(b, channel\)\s*'
+                     r'&& !LLMChatterChannelCompat::CanSpeakOrUnknown\(\s*channel, '
                      r'b->GetGUID\(\)\)', body)
     # Delivery still joins an unlisted bot, then checks (the final check is unchanged).
-    send = DELIVERY[DELIVERY.index('bool const listedBefore = bot->IsInChannel(destination);'):]
+    send = DELIVERY[DELIVERY.index('bool const listedBefore = LLMChatterChannelCompat::IsInChannel(bot, destination);'):]
     assert 'destination->JoinChannel(bot, "");' in send[:200]
     assert 'dropReasonOut = "reactive_speaker_cannot_use_channel";' in send[:1200]
 
