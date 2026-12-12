@@ -217,17 +217,51 @@ static std::map<uint32, time_t>
 static time_t _lastIntrusionEviction = 0;
 static std::mutex _intrusionMutex;
 
-static std::map<uint32, std::pair<time_t, std::string>>
+struct BotTravelStateEntry
+{
+    time_t lastChecked = 0;
+    time_t lastWritten = 0;
+    std::string signature;
+};
+
+static std::map<uint32, BotTravelStateEntry>
     _travelStateCache;
 static std::mutex _travelStateMutex;
 
+// Signature is rebuilt at most every 5 s per bot; the
+// DB row is written only when the signature changed or
+// the 60 s travel_updated_at heartbeat is due.
 static void MaybePersistBotTravelState(
-    Player* bot, uint32 groupId, bool force = false)
+    Player* bot, uint32 groupId, bool force = false,
+    bool requireRealPlayer = false)
 {
     if (!bot || !IsPlayerBot(bot) || !groupId)
         return;
 
     time_t now = time(nullptr);
+    uint32 botGuid = bot->GetGUID().GetCounter();
+
+    if (!force)
+    {
+        std::lock_guard<std::mutex> guard(
+            _travelStateMutex);
+        auto it = _travelStateCache.find(botGuid);
+        if (it != _travelStateCache.end()
+            && (now - it->second.lastChecked) < 5)
+            return;
+    }
+
+    // llm_group_bot_traits rows exist only for groups
+    // with a real player.
+    if (requireRealPlayer
+        && !GroupHasRealPlayer(bot->GetGroup()))
+    {
+        std::lock_guard<std::mutex> guard(
+            _travelStateMutex);
+        _travelStateCache[botGuid].lastChecked = now;
+        return;
+    }
+
     std::string signature =
         std::to_string(bot->GetZoneId()) + ":" +
         std::to_string(bot->GetAreaId()) + ":" +
@@ -238,24 +272,16 @@ static void MaybePersistBotTravelState(
     {
         std::lock_guard<std::mutex> guard(
             _travelStateMutex);
-        auto it = _travelStateCache.find(
-            bot->GetGUID().GetCounter());
-        if (!force && it != _travelStateCache.end())
-        {
-            bool checkedRecently =
-                (now - it->second.first) < 5;
-            bool unchanged =
-                it->second.second == signature;
-            bool freshEnough =
-                (now - it->second.first) < 60;
-            if (checkedRecently
-                || (unchanged && freshEnough))
-                return;
-        }
+        BotTravelStateEntry& entry =
+            _travelStateCache[botGuid];
+        entry.lastChecked = now;
+        if (!force && entry.lastWritten
+            && entry.signature == signature
+            && (now - entry.lastWritten) < 60)
+            return;
 
-        _travelStateCache[
-            bot->GetGUID().GetCounter()] =
-            {now, signature};
+        entry.lastWritten = now;
+        entry.signature = std::move(signature);
     }
 
     UpdateGroupBotTravelState(bot, groupId);
@@ -269,22 +295,29 @@ static void RefreshGroupBotTravelStates(
         return;
 
     Group* group = player->GetGroup();
-    if (!group || !GroupHasBots(group))
+    if (!group)
         return;
 
     uint32 groupId = group->GetGUID().GetCounter();
     if (IsPlayerBot(player))
     {
-        MaybePersistBotTravelState(player, groupId, force);
+        MaybePersistBotTravelState(
+            player, groupId, force, true);
         return;
     }
 
+    if (!GroupHasBots(group))
+        return;
+
+    // Bots on other maps refresh themselves from their
+    // own OnPlayerUpdate; never read them from here.
     for (auto const& ref : group->GetMemberSlots())
     {
         Player* member =
             ObjectAccessor::FindPlayer(ref.guid);
         if (!member || !IsPlayerBot(member)
-            || !member->IsInWorld())
+            || !member->IsInWorld()
+            || !member->IsInMap(player))
             continue;
         MaybePersistBotTravelState(
             member, groupId, force);
