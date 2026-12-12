@@ -23,6 +23,7 @@
 #include "Player.h"
 #include "Playerbots.h"
 #include "ScriptMgr.h"
+#include "StringFormat.h"
 #include "World.h"
 #include "WorldSession.h"
 
@@ -699,6 +700,30 @@ public:
         QueueBotGreetingEvent(player, group);
     }
 
+    // A leave where the leaver and every remaining member is
+    // an online bot. llm_group_* rows exist only for groups
+    // with a real player and are cleaned when the last one
+    // leaves, so there is nothing to do. An offline member
+    // may be a human, so it keeps the full path.
+    static bool IsPureBotGroupLeave(
+        Group* group, ObjectGuid leaver)
+    {
+        Player* removed =
+            ObjectAccessor::FindConnectedPlayer(leaver);
+        if (!removed || !IsPlayerBot(removed))
+            return false;
+
+        for (auto const& slot : group->GetMemberSlots())
+        {
+            Player* member =
+                ObjectAccessor::FindConnectedPlayer(
+                    slot.guid);
+            if (!member || !IsPlayerBot(member))
+                return false;
+        }
+        return true;
+    }
+
     void OnRemoveMember(
         Group* group, ObjectGuid guid,
         RemoveMethod /*method*/, ObjectGuid /*kicker*/,
@@ -712,6 +737,9 @@ public:
             return;
 
         if (!group)
+            return;
+
+        if (IsPureBotGroupLeave(group, guid))
             return;
 
         uint32 groupId =
@@ -766,59 +794,95 @@ public:
                          && (rMap->IsRaid()
                              || rMap->IsBattleground())))
                 {
-                QueryResult farewell =
-                    CharacterDatabase.Query(
-                        "SELECT farewell_msg "
-                        "FROM llm_group_bot_traits "
-                        "WHERE group_id = {} "
-                        "AND bot_guid = {}",
-                        groupId, botGuid);
-                if (farewell)
+                // Async so a leave never blocks the map
+                // thread. CharacterDatabase.WorkerThreads
+                // = 1 keeps this SELECT ahead of the trait
+                // DELETE queued below.
+                std::vector<ObjectGuid> recipients;
+                for (GroupReference* itr =
+                         group->GetFirstMember();
+                     itr != nullptr;
+                     itr = itr->next())
                 {
-                    std::string farewellMsg =
-                        farewell->Fetch()[0]
-                            .Get<std::string>();
-                    if (!farewellMsg.empty())
-                    {
-                        // Build party chat packet
-                        // from leaving bot
-                        WorldPacket data;
-                        ChatHandler::BuildChatPacket(
-                            data,
-                            CHAT_MSG_PARTY,
-                            LANG_UNIVERSAL,
-                            removed,
-                            nullptr,
-                            farewellMsg);
+                    Player* member =
+                        itr->GetSource();
+                    if (member
+                        && member != removed
+                        && member->GetSession())
+                        recipients.push_back(
+                            member->GetGUID());
+                }
+                if (!recipients.empty())
+                {
+                GetLLMChatterQueryProcessor().AddCallback(
+                    CharacterDatabase.AsyncQuery(
+                        Acore::StringFormat(
+                            "SELECT farewell_msg "
+                            "FROM llm_group_bot_traits "
+                            "WHERE group_id = {} "
+                            "AND bot_guid = {}",
+                            groupId, botGuid))
+                        .WithCallback(
+                            [guid, groupId, recipients](
+                                QueryResult farewell)
+                {
+                // World thread (ProcessLLMChatterAsync
+                // Callbacks): re-resolve every player.
+                if (!farewell
+                    || IsLLMChatterAsyncShutdown())
+                    return;
 
-                        // Send to remaining members
-                        bool sentFarewell = false;
-                        for (GroupReference* itr =
-                                 group->GetFirstMember();
-                             itr != nullptr;
-                             itr = itr->next())
-                        {
-                            Player* member =
-                                itr->GetSource();
-                            if (member
-                                && member != removed
-                                && member->GetSession())
-                            {
-                                member
-                                    ->GetSession()
-                                    ->SendPacket(
-                                        &data);
-                                sentFarewell = true;
-                            }
-                        }
-                        if (sentFarewell)
-                        {
-                            RecordPartyChatGateActivity(
-                                groupId,
-                                "contextual",
-                                "bot_group_farewell");
-                        }
+                std::string farewellMsg =
+                    farewell->Fetch()[0]
+                        .Get<std::string>();
+                if (farewellMsg.empty())
+                    return;
+
+                Player* leaver =
+                    ObjectAccessor::FindConnectedPlayer(
+                        guid);
+                if (!leaver)
+                    return;
+
+                // Build party chat packet
+                // from leaving bot
+                WorldPacket data;
+                ChatHandler::BuildChatPacket(
+                    data,
+                    CHAT_MSG_PARTY,
+                    LANG_UNIVERSAL,
+                    leaver,
+                    nullptr,
+                    farewellMsg);
+
+                // Send to the members present at
+                // the time of the leave
+                bool sentFarewell = false;
+                for (ObjectGuid const& recipient
+                         : recipients)
+                {
+                    Player* member =
+                        ObjectAccessor::
+                            FindConnectedPlayer(
+                                recipient);
+                    if (member
+                        && member->GetSession())
+                    {
+                        member
+                            ->GetSession()
+                            ->SendPacket(
+                                &data);
+                        sentFarewell = true;
                     }
+                }
+                if (sentFarewell)
+                {
+                    RecordPartyChatGateActivity(
+                        groupId,
+                        "contextual",
+                        "bot_group_farewell");
+                }
+                }));
                 }
                 } // _useFarewell
 
