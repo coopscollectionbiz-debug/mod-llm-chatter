@@ -1687,7 +1687,7 @@ bool IsPersistedEventOnCooldown(
         "SELECT 1 FROM llm_chatter_events "
         "WHERE cooldown_key = '{}' AND created_at > "
         "DATE_SUB(NOW(), INTERVAL {} SECOND) LIMIT 1",
-        cooldownKey, cooldownSeconds);
+        EscapeString(cooldownKey), cooldownSeconds);
 
     return static_cast<bool>(result);
 }

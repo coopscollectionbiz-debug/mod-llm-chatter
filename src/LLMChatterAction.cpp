@@ -120,6 +120,9 @@ std::unordered_map<uint32, RunningAction> _running; // keyed by action id
 bool _fetchInFlight = false;
 bool _startupSwept = false;
 uint32 _lastPollMs = 0;
+uint32 _lastPruneMs = 0;
+// Finished request rows are kept one day for diagnostics, then pruned.
+constexpr uint32 ACTION_PRUNE_INTERVAL_MS = 60 * 60 * IN_MILLISECONDS;
 uint32 _lastTickMs = 0;
 
 Player* FindByLow(uint32 low)
@@ -779,6 +782,15 @@ void PollRequests()
     CharacterDatabase.Execute(
         "UPDATE llm_chatter_bot_actions SET status='expired', outcome='expired', finished_at=NOW(6) "
         "WHERE status='pending' AND expires_at <= NOW(6) LIMIT 100");
+    uint32 const nowMs = getMSTime();
+    if (!_lastPruneMs || getMSTimeDiff(_lastPruneMs, nowMs) >= ACTION_PRUNE_INTERVAL_MS)
+    {
+        _lastPruneMs = nowMs ? nowMs : 1;
+        CharacterDatabase.Execute(
+            "DELETE FROM llm_chatter_bot_actions "
+            "WHERE status IN ('completed','failed','expired') "
+            "AND created_at < NOW(6) - INTERVAL 1 DAY LIMIT 5000");
+    }
 
     _fetchInFlight = true;
     std::string const sql = Acore::StringFormat(
