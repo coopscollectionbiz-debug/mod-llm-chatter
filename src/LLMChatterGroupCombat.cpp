@@ -240,12 +240,10 @@ void HandleGroupCreatureKillImpl(
     time_t now = time(nullptr);
     if (isNormal)
     {
-        auto it =
-            _groupKillCooldowns.find(groupId);
-        if (it != _groupKillCooldowns.end()
-            && (now - it->second)
-               < (time_t)sLLMChatterConfig
-                   ->_groupKillCooldown)
+        if (IsGroupCooldownActive(
+                _groupKillCooldowns, groupId, now,
+                (time_t)sLLMChatterConfig
+                    ->_groupKillCooldown))
             return;
     }
 
@@ -254,7 +252,8 @@ void HandleGroupCreatureKillImpl(
             ->_groupKillChanceNormal)
         return;
 
-    _groupKillCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupKillCooldowns, groupId, now);
 
     uint32 botGuid =
         reactor->GetGUID().GetCounter();
@@ -350,15 +349,12 @@ void HandleGroupPlayerKilledByCreatureImpl(
                >= sLLMChatterConfig
                    ->_wipeMinGroupSize)
         {
-            auto wit =
-                _groupWipeCooldowns
-                    .find(groupId);
-            if (wit
-                != _groupWipeCooldowns.end()
-                && (now - wit->second)
-                   < (time_t)
-                       sLLMChatterConfig
-                           ->_groupWipeCooldown)
+            if (IsGroupCooldownActive(
+                    _groupWipeCooldowns, groupId,
+                    now,
+                    (time_t)
+                        sLLMChatterConfig
+                            ->_groupWipeCooldown))
             {
                 return;
             }
@@ -368,8 +364,8 @@ void HandleGroupPlayerKilledByCreatureImpl(
                     ->_groupWipeChance)
                 return;
 
-            _groupWipeCooldowns[groupId] =
-                now;
+            SetGroupCooldown(
+                _groupWipeCooldowns, groupId, now);
 
             Player* wipeReactor =
                 GetRandomBotInGroup(group);
@@ -432,18 +428,18 @@ void HandleGroupPlayerKilledByCreatureImpl(
         }
     }
 
-    auto it = _groupDeathCooldowns.find(groupId);
-    if (it != _groupDeathCooldowns.end()
-        && (now - it->second)
-           < (time_t)sLLMChatterConfig
-               ->_groupDeathCooldown)
+    if (IsGroupCooldownActive(
+            _groupDeathCooldowns, groupId, now,
+            (time_t)sLLMChatterConfig
+                ->_groupDeathCooldown))
         return;
 
     if (urand(1, 100)
         > sLLMChatterConfig->_groupDeathChance)
         return;
 
-    _groupDeathCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupDeathCooldowns, groupId, now);
 
     Player* reactor = GetRandomBotInGroup(
         group, killed);
@@ -586,16 +582,15 @@ void HandleGroupLootEventImpl(
     time_t now = time(nullptr);
     if (quality < 4)
     {
-        auto it =
-            _groupLootCooldowns.find(groupId);
-        if (it != _groupLootCooldowns.end()
-            && (now - it->second)
-               < (time_t)sLLMChatterConfig
-                   ->_groupLootCooldown)
+        if (IsGroupCooldownActive(
+                _groupLootCooldowns, groupId, now,
+                (time_t)sLLMChatterConfig
+                    ->_groupLootCooldown))
             return;
     }
 
-    _groupLootCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupLootCooldowns, groupId, now);
 
     std::string looterName = player->GetName();
 
@@ -712,11 +707,9 @@ void HandleGroupPlayerEnterCombatImpl(
             ? sLLMChatterConfig->_groupKillCooldown
                 / 2
             : sLLMChatterConfig->_groupKillCooldown;
-        auto it =
-            _groupCombatCooldowns.find(groupId);
-        if (it != _groupCombatCooldowns.end()
-            && (now - it->second)
-               < (time_t)cooldownSec)
+        if (IsGroupCooldownActive(
+                _groupCombatCooldowns, groupId, now,
+                (time_t)cooldownSec))
             return;
     }
 
@@ -733,7 +726,8 @@ void HandleGroupPlayerEnterCombatImpl(
     if (urand(1, 100) > chance)
         return;
 
-    _groupCombatCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupCombatCooldowns, groupId, now);
 
     uint32 botGuid =
         player->GetGUID().GetCounter();
@@ -981,15 +975,14 @@ void HandleGroupPlayerBeforeSendChatMessageImpl(
         EscapeString(safeMsg));
 
     time_t now = time(nullptr);
-    auto it =
-        _groupPlayerMsgCooldowns.find(groupId);
-    if (it != _groupPlayerMsgCooldowns.end()
-        && (now - it->second)
-           < (time_t)sLLMChatterConfig
-               ->_groupPlayerMsgCooldown)
+    if (IsGroupCooldownActive(
+            _groupPlayerMsgCooldowns, groupId, now,
+            (time_t)sLLMChatterConfig
+                ->_groupPlayerMsgCooldown))
         return;
 
-    _groupPlayerMsgCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupPlayerMsgCooldowns, groupId, now);
 
     std::string botGuids;
     std::string humanNames;
@@ -1205,28 +1198,20 @@ bool HandleGroupPlayerBeforeQuestCompleteImpl(
         group->GetGUID().GetCounter();
 
     time_t now = time(nullptr);
-    {
-        auto it = _groupQuestObjCooldowns
-            .find(groupId);
-        if (it != _groupQuestObjCooldowns.end()
-            && (now - it->second)
-               < (time_t)sLLMChatterConfig
-                   ->_groupQuestObjectiveCooldown)
-            return true;
-    }
+    if (IsGroupCooldownActive(
+            _groupQuestObjCooldowns, groupId, now,
+            (time_t)sLLMChatterConfig
+                ->_groupQuestObjectiveCooldown))
+        return true;
 
     uint64 questKey =
         ((uint64)groupId << 32) | questId;
+    if (IsGroupCooldownActive(
+            _questAcceptTimestamps, questKey, now,
+            (time_t)sLLMChatterConfig
+                ->_questObjSuppressWindow))
     {
-        auto it =
-            _questAcceptTimestamps.find(questKey);
-        if (it != _questAcceptTimestamps.end()
-            && (now - it->second)
-               < (time_t)sLLMChatterConfig
-                   ->_questObjSuppressWindow)
-        {
-            return true;
-        }
+        return true;
     }
 
     if (urand(1, 100) >
@@ -1234,7 +1219,8 @@ bool HandleGroupPlayerBeforeQuestCompleteImpl(
             ->_groupQuestObjectiveChance)
         return true;
 
-    _groupQuestObjCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupQuestObjCooldowns, groupId, now);
 
     Player* reactor =
         GetRandomBotInGroup(group);
@@ -1336,6 +1322,8 @@ void HandleGroupPlayerCompleteQuestImpl(
         ((uint64)groupId << 32) | questId;
     time_t now = time(nullptr);
     {
+        std::lock_guard<std::mutex> cdGuard(
+            _groupCooldownMutex);
         auto it = _questCompleteCd.find(questKey);
         if (it != _questCompleteCd.end()
             && (now - it->second)
@@ -1540,15 +1528,11 @@ void HandleGroupPlayerSpellCastImpl(
     uint32 groupId =
         group->GetGUID().GetCounter();
     time_t now = time(nullptr);
-    {
-        auto it =
-            _groupSpellCooldowns.find(groupId);
-        if (it != _groupSpellCooldowns.end()
-            && (now - it->second)
-                < sLLMChatterConfig
-                    ->_groupSpellCastCooldown)
-            return;
-    }
+    if (IsGroupCooldownActive(
+            _groupSpellCooldowns, groupId, now,
+            (time_t)sLLMChatterConfig
+                ->_groupSpellCastCooldown))
+        return;
 
     if (!GroupHasRealPlayer(group))
         return;
@@ -1760,7 +1744,8 @@ void HandleGroupPlayerSpellCastImpl(
             return;
     }
 
-    _groupSpellCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupSpellCooldowns, groupId, now);
 
     bool casterIsBot = IsPlayerBot(player);
     Player* reactor = nullptr;
@@ -1942,14 +1927,10 @@ void HandleGroupPlayerResurrectImpl(
         group->GetGUID().GetCounter();
 
     time_t now = time(nullptr);
-    auto it =
-        _groupResurrectCooldowns
-            .find(groupId);
-    if (it
-        != _groupResurrectCooldowns.end()
-        && (now - it->second)
-           < (time_t)sLLMChatterConfig
-               ->_groupResurrectCooldown)
+    if (IsGroupCooldownActive(
+            _groupResurrectCooldowns, groupId, now,
+            (time_t)sLLMChatterConfig
+                ->_groupResurrectCooldown))
         return;
 
     if (urand(1, 100)
@@ -1957,7 +1938,8 @@ void HandleGroupPlayerResurrectImpl(
             ->_groupResurrectChance)
         return;
 
-    _groupResurrectCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupResurrectCooldowns, groupId, now);
 
     uint32 botGuid =
         player->GetGUID().GetCounter();
@@ -2022,14 +2004,10 @@ void HandleGroupPlayerReleasedGhostImpl(
         group->GetGUID().GetCounter();
 
     time_t now = time(nullptr);
-    auto it =
-        _groupCorpseRunCooldowns
-            .find(groupId);
-    if (it
-        != _groupCorpseRunCooldowns.end()
-        && (now - it->second)
-           < (time_t)sLLMChatterConfig
-               ->_groupCorpseRunCooldown)
+    if (IsGroupCooldownActive(
+            _groupCorpseRunCooldowns, groupId, now,
+            (time_t)sLLMChatterConfig
+                ->_groupCorpseRunCooldown))
         return;
 
     if (urand(1, 100)
@@ -2037,7 +2015,8 @@ void HandleGroupPlayerReleasedGhostImpl(
             ->_groupCorpseRunChance)
         return;
 
-    _groupCorpseRunCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupCorpseRunCooldowns, groupId, now);
 
     bool isPlayerDeath =
         !IsPlayerBot(player);
@@ -2127,14 +2106,10 @@ void HandleGroupPlayerMapChangedImpl(
             group->GetGUID().GetCounter();
 
         time_t now = time(nullptr);
-        auto it =
-            _groupDungeonCooldowns
-                .find(groupId);
-        if (it
-            != _groupDungeonCooldowns.end()
-            && (now - it->second)
-               < (time_t)sLLMChatterConfig
-                   ->_groupDungeonCooldown)
+        if (IsGroupCooldownActive(
+                _groupDungeonCooldowns, groupId, now,
+                (time_t)sLLMChatterConfig
+                    ->_groupDungeonCooldown))
             return;
 
         if (urand(1, 100)
@@ -2142,8 +2117,8 @@ void HandleGroupPlayerMapChangedImpl(
                   ->_groupDungeonChance)
             return;
 
-        _groupDungeonCooldowns[groupId] =
-            now;
+        SetGroupCooldown(
+            _groupDungeonCooldowns, groupId, now);
 
         uint32 mapId = map->GetId();
         std::string mapName =
@@ -2462,11 +2437,10 @@ void HandleGroupPlayerUpdateZoneImpl(
     uint32 groupId = group->GetGUID().GetCounter();
 
     time_t now = time(nullptr);
-    auto it = _groupZoneCooldowns.find(groupId);
-    if (it != _groupZoneCooldowns.end()
-        && (now - it->second)
-           < (time_t)sLLMChatterConfig
-               ->_groupZoneCooldown)
+    if (IsGroupCooldownActive(
+            _groupZoneCooldowns, groupId, now,
+            (time_t)sLLMChatterConfig
+                ->_groupZoneCooldown))
         return;
 
     if (urand(1, 100)
@@ -2477,7 +2451,8 @@ void HandleGroupPlayerUpdateZoneImpl(
     if (zoneName.empty())
         return;
 
-    _groupZoneCooldowns[groupId] = now;
+    SetGroupCooldown(
+        _groupZoneCooldowns, groupId, now);
 
     uint32 botGuid =
         player->GetGUID().GetCounter();
@@ -2612,14 +2587,10 @@ void CheckGroupCombatStateImpl()
                     sLLMChatterConfig
                         ->_lowHealthThreshold)
                 {
-                    auto it =
-                        _botLowHealthCooldowns
-                            .find(botGuid);
-                    if (it ==
-                        _botLowHealthCooldowns
-                            .end()
-                        || (now - it->second)
-                            >= (time_t)cd)
+                    if (!IsGroupCooldownActive(
+                            _botLowHealthCooldowns,
+                            botGuid, now,
+                            (time_t)cd))
                     {
                         if (urand(1, 100)
                             <= chance)
@@ -2629,8 +2600,9 @@ void CheckGroupCombatStateImpl()
                                 "bot_group_"
                                 "low_health",
                                 groupId);
-                            _botLowHealthCooldowns
-                                [botGuid] = now;
+                            SetGroupCooldown(
+                                _botLowHealthCooldowns,
+                                botGuid, now);
                         }
                     }
                 }
@@ -2649,14 +2621,10 @@ void CheckGroupCombatStateImpl()
                         sLLMChatterConfig
                             ->_oomThreshold)
                     {
-                        auto it =
-                            _botOomCooldowns
-                                .find(botGuid);
-                        if (it ==
-                            _botOomCooldowns
-                                .end()
-                            || (now - it->second)
-                                >= (time_t)cd)
+                        if (!IsGroupCooldownActive(
+                                _botOomCooldowns,
+                                botGuid, now,
+                                (time_t)cd))
                         {
                             if (urand(1, 100)
                                 <= chance)
@@ -2666,8 +2634,9 @@ void CheckGroupCombatStateImpl()
                                     "bot_group_"
                                     "oom",
                                     groupId);
-                                _botOomCooldowns
-                                    [botGuid] = now;
+                                SetGroupCooldown(
+                                    _botOomCooldowns,
+                                    botGuid, now);
                             }
                         }
                     }
@@ -2699,16 +2668,10 @@ void CheckGroupCombatStateImpl()
                                 threatened
                                     ->GetGUID()))
                         {
-                            auto it =
-                                _botAggroCooldowns
-                                    .find(
-                                        botGuid);
-                            if (it ==
-                                _botAggroCooldowns
-                                    .end()
-                                || (now
-                                    - it->second)
-                                    >= (time_t)cd)
+                            if (!IsGroupCooldownActive(
+                                    _botAggroCooldowns,
+                                    botGuid, now,
+                                    (time_t)cd))
                             {
                                 if (urand(1, 100)
                                     <= chance)
@@ -2721,9 +2684,9 @@ void CheckGroupCombatStateImpl()
                                         "loss",
                                         groupId);
                                 }
-                                _botAggroCooldowns
-                                    [botGuid]
-                                        = now;
+                                SetGroupCooldown(
+                                    _botAggroCooldowns,
+                                    botGuid, now);
                             }
                         }
                     }

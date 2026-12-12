@@ -835,6 +835,7 @@ std::map<uint32, time_t>
     _botOomCooldowns;
 std::map<uint32, time_t>
     _botAggroCooldowns;
+std::mutex _groupCooldownMutex;
 
 // -- Emote cooldown maps --
 std::unordered_map<uint32, time_t>
@@ -847,12 +848,11 @@ std::unordered_map<uint32, time_t>
     _creatureEmoteCooldowns;
 std::mutex _emoteCooldownMutex;
 
-// Group cooldown maps below, plus
-// _questAcceptTimestamps, preserve the pre-split
-// threading model from LLMChatterScript.cpp:
-// PlayerScript, GroupScript, and CreatureScript
-// hook paths mutate them on map update threads,
-// and the world flush path does not access them.
+// Group cooldown maps above, plus
+// _questAcceptTimestamps / _questCompleteCd, are
+// mutated by PlayerScript, GroupScript, and
+// CreatureScript hooks on map update threads; every
+// access goes through _groupCooldownMutex.
 // Emote cooldown access is synchronized in
 // LLMChatterGroupEmote.cpp because text emotes can
 // run concurrently on map update threads.
@@ -1190,6 +1190,9 @@ void CleanupGroupSession(uint32 groupId)
         groupId);
 
     // Prune in-memory cooldown maps for this group
+    {
+    std::lock_guard<std::mutex> cdGuard(
+        _groupCooldownMutex);
     _groupKillCooldowns.erase(groupId);
     _groupDeathCooldowns.erase(groupId);
     _groupLootCooldowns.erase(groupId);
@@ -1202,6 +1205,7 @@ void CleanupGroupSession(uint32 groupId)
     _groupDungeonCooldowns.erase(groupId);
     _groupWipeCooldowns.erase(groupId);
     _groupCorpseRunCooldowns.erase(groupId);
+    }
     {
         std::lock_guard<std::mutex> lock(
             _emoteCooldownMutex);
@@ -1223,6 +1227,8 @@ void CleanupGroupSession(uint32 groupId)
                     ++it;
             }
         };
+        std::lock_guard<std::mutex> cdGuard(
+            _groupCooldownMutex);
         eraseGroupKeys(_questAcceptTimestamps);
         eraseGroupKeys(_questCompleteCd);
     }

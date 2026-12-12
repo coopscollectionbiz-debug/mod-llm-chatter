@@ -14,6 +14,8 @@
 #include "Player.h"
 #include "ScriptMgr.h"
 
+#include <map>
+#include <mutex>
 #include <set>
 #include <unordered_map>
 
@@ -733,7 +735,23 @@ public:
             {
                 static std::map<std::string, time_t>
                     _raidBossCooldowns;
+                static std::mutex _raidBossCooldownMutex;
+                std::lock_guard<std::mutex> guard(
+                    _raidBossCooldownMutex);
                 time_t now = time(nullptr);
+                if (_raidBossCooldowns.size() > 512)
+                {
+                    for (auto pit =
+                             _raidBossCooldowns.begin();
+                         pit != _raidBossCooldowns.end();)
+                    {
+                        if (now - pit->second >= 120)
+                            pit = _raidBossCooldowns.erase(
+                                pit);
+                        else
+                            ++pit;
+                    }
+                }
                 auto it =
                     _raidBossCooldowns.find(
                         cooldownKey);

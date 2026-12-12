@@ -149,6 +149,34 @@ extern std::map<uint32, time_t>
 extern std::map<uint32, time_t>
     _botAggroCooldowns;
 
+// Guards the per-group / per-bot cooldown maps above
+// and _questAcceptTimestamps / _questCompleteCd: the
+// hooks that touch them run on map update threads
+// concurrently. Held only briefly; never take another
+// lock while holding it.
+extern std::mutex _groupCooldownMutex;
+
+template <class CooldownMap>
+bool IsGroupCooldownActive(CooldownMap& m,
+    typename CooldownMap::key_type key,
+    time_t now, time_t window)
+{
+    std::lock_guard<std::mutex> guard(
+        _groupCooldownMutex);
+    auto it = m.find(key);
+    return it != m.end()
+        && (now - it->second) < window;
+}
+
+template <class CooldownMap>
+void SetGroupCooldown(CooldownMap& m,
+    typename CooldownMap::key_type key, time_t now)
+{
+    std::lock_guard<std::mutex> guard(
+        _groupCooldownMutex);
+    m[key] = now;
+}
+
 // -- Emote cooldown maps --
 extern std::unordered_map<uint32, time_t>
     _emoteReactCooldowns;

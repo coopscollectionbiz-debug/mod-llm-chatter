@@ -296,12 +296,10 @@ public:
         uint64 questKey =
             ((uint64)groupId << 32) | questId;
         time_t now = time(nullptr);
-        auto cdIt =
-            _questAcceptTimestamps.find(questKey);
-        if (cdIt != _questAcceptTimestamps.end()
-            && (now - cdIt->second)
-               < (time_t)sLLMChatterConfig
-                   ->_groupQuestAcceptCooldown)
+        if (IsGroupCooldownActive(
+                _questAcceptTimestamps, questKey, now,
+                (time_t)sLLMChatterConfig
+                    ->_groupQuestAcceptCooldown))
         {
             return false;
         }
@@ -324,7 +322,8 @@ public:
             if (!reactor)
                 return false;
 
-            _questAcceptTimestamps[questKey] = now;
+            SetGroupCooldown(
+                _questAcceptTimestamps, questKey, now);
 
             uint32 botGuid =
                 reactor->GetGUID().GetCounter();
@@ -468,8 +467,9 @@ public:
                 _questAcceptBatches.end())
             {
                 // Append to existing batch
-                _questAcceptTimestamps[questKey] =
-                    now;
+                SetGroupCooldown(
+                    _questAcceptTimestamps, questKey,
+                    now);
                 batchIt->second.quests.push_back(
                     { questId, questName,
                       questLevel });
@@ -490,7 +490,8 @@ public:
             if (!reactor)
                 return false;
 
-            _questAcceptTimestamps[questKey] = now;
+            SetGroupCooldown(
+                _questAcceptTimestamps, questKey, now);
 
             QuestAcceptBatch batch;
             batch.reactorGuid = rGuid;

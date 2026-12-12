@@ -33,6 +33,7 @@
 #include <vector>
 
 static std::map<std::string, time_t> _ambientCooldownCache;
+static std::mutex _ambientCooldownMutex;
 static std::map<uint32, WeatherState> _zoneWeatherState;
 static std::mutex _zoneWeatherStateMutex;
 
@@ -64,19 +65,41 @@ static std::string GetSeasonName()
     }
 }
 
+// Weather events reach this from Map::UpdateWeather on
+// map update threads, so the cache is locked. Once a key
+// is in memory it is authoritative (every queued event
+// sets it); the persisted llm_chatter_events check runs
+// only for a key not seen since startup, and a hit is
+// cached so the map thread queries each key at most once.
 static bool IsOnAmbientCooldown(
     const std::string& cooldownKey,
     uint32 cooldownSeconds)
 {
-    return IsEventOnCooldown(
-        _ambientCooldownCache,
-        cooldownKey,
-        cooldownSeconds);
+    {
+        std::lock_guard<std::mutex> guard(
+            _ambientCooldownMutex);
+        auto it = _ambientCooldownCache.find(cooldownKey);
+        if (it != _ambientCooldownCache.end())
+            return time(nullptr) - it->second
+                < static_cast<time_t>(cooldownSeconds);
+    }
+
+    if (!IsPersistedEventOnCooldown(
+            cooldownKey, cooldownSeconds))
+        return false;
+
+    std::lock_guard<std::mutex> guard(
+        _ambientCooldownMutex);
+    _ambientCooldownCache.emplace(
+        cooldownKey, time(nullptr));
+    return true;
 }
 
 static void SetAmbientCooldown(
     const std::string& cooldownKey)
 {
+    std::lock_guard<std::mutex> guard(
+        _ambientCooldownMutex);
     SetEventCooldown(
         _ambientCooldownCache,
         cooldownKey);

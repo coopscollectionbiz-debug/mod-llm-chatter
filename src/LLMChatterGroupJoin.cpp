@@ -888,6 +888,8 @@ public:
                     "AND is_bot = 1",
                     groupId, botGuid);
                 // Clear state callout cooldowns
+                std::lock_guard<std::mutex> cdGuard(
+                    _groupCooldownMutex);
                 _botLowHealthCooldowns
                     .erase(botGuid);
                 _botOomCooldowns
