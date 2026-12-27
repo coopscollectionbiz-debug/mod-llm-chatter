@@ -584,7 +584,7 @@ _SELF_STATE_WORDS = re.compile(
     r"\b(?:i'?m|i am|im|me|my)\b[^.!?]{0,20}\b(?:at |on )?(?:half|full|low|quarter|no)\s+(?:on\s+)?"
     r"(?:health|hp|mana)\b|\blow on (?:health|hp)\b|\bnearly dead\b", re.I)
 _STATE_IN_PROMPT = re.compile(r"\d{1,3}\s*%\s*(?:health|mana|hp)|_pct\"?\s*[:=]|"
-                              r"\b(?:critically wounded|low on (?:health|mana))\b", re.I)
+                              r"\b(?:critically wounded|low on (?:health|mana)|you are almost out of mana)\b", re.I)
 
 
 def _player_text(current):
@@ -653,7 +653,10 @@ def check_reply(response, prompt, label):
             # license one ("my mom too" is still invented).
             _count(f'{policy.name}.invented_biography')
             return 'invented_biography'
-        if _META_LEAK.search(text):
+        # A lone format word after a finished line ('back in it now JSON') is
+        # trimmed by the parser; only talk about the format is a reason to drop it.
+        from chatter_text import strip_format_tail
+        if _META_LEAK.search(strip_format_tail(text)):
             # The model narrated its own instructions into the reply
             # ("JSON? Wait output must JSON only"): never show that.
             _count(f'{policy.name}.meta_leak')

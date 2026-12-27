@@ -119,7 +119,43 @@ _FIELD_LINE = re.compile(
 )
 
 
+# Format words the model tacked onto finished text without the JSON around
+# them: 'nice drop.\tJSONObject', '... emote: sad', '... emote none action null',
+# 'JSON_FORMAT' plus a stray glyph, or a glued 'dungeonjson'. End of line only,
+# and a bare 'emote' needs a colon, a null value or a tab in front, so a player
+# writing 'nice emote' is left alone.
+_FORMAT_TAIL = re.compile(
+    r'(?:[\s,;]*(?:'
+    r'\bJSON(?:[_ ]?(?:Object|Format))?\b[^\w\s]*'
+    r'|(?<=[A-Za-z])json\b'
+    r'|\b(?:emote|action)\s*[:=]\s*"?\w*"?'
+    r'|\b(?:emote|action)\s+(?:none|null|absent)\b'
+    r'|(?<=\t)(?:emote|action)\b\??'
+    r'))+[\s,;"}]*$', re.IGNORECASE)
+_TAIL_EMOTE = re.compile(r'\bemote\s*[:=]\s*"?(\w+)', re.IGNORECASE)
+
+
+def strip_format_tail(text: str) -> str:
+    """Remove leaked response-format words from the end of a chat line."""
+    if not text:
+        return text
+    return _FORMAT_TAIL.sub('', text).rstrip()
+
+
 def parse_single_response(response: str) -> dict:
+    """Parse one reply and drop format words left behind its text."""
+    parsed = _parse_single_response(response)
+    message = parsed['message']
+    tail = _FORMAT_TAIL.search(message)
+    if tail:
+        parsed['message'] = message[:tail.start()].rstrip()
+        emote = _TAIL_EMOTE.search(tail.group(0))
+        if emote and not parsed['emote']:
+            parsed['emote'] = _validate_emote(emote.group(1))
+    return parsed
+
+
+def _parse_single_response(response: str) -> dict:
     """Parse a single LLM response that may be JSON
     with message/emote/action fields.
 
@@ -316,7 +352,7 @@ def cleanup_message(
     prepend *action* and skip Phase 1/2 regex
     narration detection (JSON supersedes heuristic).
     """
-    result = message
+    result = strip_format_tail(message)
 
     # Collapse newlines into single space (WoW chat
     # is single-line; multi-line LLM output causes

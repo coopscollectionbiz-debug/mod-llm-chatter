@@ -112,6 +112,7 @@ public:
     uint32 _weatherAmbientCooldownSeconds;
     uint32 _dayNightCooldownSeconds;
     uint32 _holidayCooldownSeconds;
+    uint32 _holidayRunningCooldownSeconds;
     uint32 _holidayCityChance;
     uint32 _holidayZoneChance;
     uint32 _botSpeakerCooldownSeconds;
@@ -162,6 +163,8 @@ public:
     uint32 _groupKillCooldown;
     uint32 _groupDeathCooldown;
     uint32 _groupLootCooldown;
+    uint32 _groupLootEpicCooldown;
+    uint32 _groupLootRepeatSeconds;
     uint32 _groupPlayerMsgCooldown;
 
     // Group chatter - new event settings

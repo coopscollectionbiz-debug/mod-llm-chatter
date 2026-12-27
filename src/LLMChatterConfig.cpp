@@ -443,6 +443,7 @@ void LLMChatterConfig::LoadConfig()
             120);
     _dayNightCooldownSeconds = GetChatterOption<uint32>("LLMChatter.DayNightCooldownSeconds", 7200);
     _holidayCooldownSeconds = GetChatterOption<uint32>("LLMChatter.HolidayCooldownSeconds", 1800);
+    _holidayRunningCooldownSeconds = GetChatterOption<uint32>("LLMChatter.HolidayRunningCooldownSeconds", 14400);
     _holidayCityChance = GetChatterOption<uint32>("LLMChatter.HolidayCityChance", 10);
     _holidayZoneChance = GetChatterOption<uint32>("LLMChatter.HolidayZoneChance", 5);
     _botSpeakerCooldownSeconds = GetChatterOption<uint32>("LLMChatter.BotSpeakerCooldownSeconds", 900);
@@ -564,6 +565,8 @@ void LLMChatterConfig::LoadConfig()
     _groupKillCooldown = GetChatterOption<uint32>("LLMChatter.GroupChatter.KillCooldown", 120);
     _groupDeathCooldown = GetChatterOption<uint32>("LLMChatter.GroupChatter.DeathCooldown", 30);
     _groupLootCooldown = GetChatterOption<uint32>("LLMChatter.GroupChatter.LootCooldown", 60);
+    _groupLootEpicCooldown = GetChatterOption<uint32>("LLMChatter.GroupChatter.LootEpicCooldown", 20);
+    _groupLootRepeatSeconds = GetChatterOption<uint32>("LLMChatter.GroupChatter.LootRepeatSeconds", 600);
     _groupPlayerMsgCooldown = GetChatterOption<uint32>("LLMChatter.GroupChatter.PlayerMsgCooldown", 0);
 
     // Group chatter - new event settings

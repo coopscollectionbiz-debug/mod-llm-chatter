@@ -16,6 +16,7 @@
 #define MOD_LLM_CHATTER_GROUP_INTERNAL_H
 
 #include "Define.h"
+#include "LLMChatterLootPolicy.h"
 #include "ObjectGuid.h"
 
 #include <ctime>
@@ -120,8 +121,8 @@ extern std::map<uint32, time_t>
     _groupKillCooldowns;
 extern std::map<uint32, time_t>
     _groupDeathCooldowns;
-extern std::map<uint32, time_t>
-    _groupLootCooldowns;
+extern LLMChatterLootPolicy::LootReactionGate
+    _groupLootGate;
 extern std::map<uint32, time_t>
     _groupPlayerMsgCooldowns;
 extern std::map<uint32, time_t>

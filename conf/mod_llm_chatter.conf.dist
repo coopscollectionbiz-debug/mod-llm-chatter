@@ -1050,6 +1050,14 @@ LLMChatter.DayNightCooldownSeconds = 7200
 LLMChatter.HolidayCooldownSeconds = 1800
 
 #
+#   LLMChatter.HolidayRunningCooldownSeconds
+#       Per-zone cooldown for holiday mentions once the
+#       holiday has been running for a day.
+#       Default: 14400 (4 hours)
+#
+LLMChatter.HolidayRunningCooldownSeconds = 14400
+
+#
 #   LLMChatter.HolidayCityChance
 #       Chance (0-100) per environment check that a holiday
 #       mention triggers in a capital city.
@@ -1651,6 +1659,23 @@ LLMChatter.GroupChatter.LootChanceOrange = 100
 #       Default: 60
 #
 LLMChatter.GroupChatter.LootCooldown = 60
+
+#
+#   LLMChatter.GroupChatter.LootEpicCooldown
+#       Minimum seconds between reactions to epic loot in
+#       the same group. Legendary items are never held
+#       back. Badges and emblems never cause a reaction.
+#       Default: 20
+#
+LLMChatter.GroupChatter.LootEpicCooldown = 20
+
+#
+#   LLMChatter.GroupChatter.LootRepeatSeconds
+#       The same item gets no second reaction in the same
+#       group for this many seconds. 0 = no limit.
+#       Default: 600
+#
+LLMChatter.GroupChatter.LootRepeatSeconds = 600
 
 #
 #   LLMChatter.GroupChatter.ResurrectChance

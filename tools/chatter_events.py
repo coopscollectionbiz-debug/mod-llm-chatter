@@ -39,9 +39,21 @@ def build_event_context(event: dict) -> str:
 
     if event_type == 'holiday_start':
         name = extra_data.get('event_name', 'a holiday')
-        context_parts.append(
-            f"The {name} event has just begun!"
-        )
+        try:
+            running = int(extra_data.get('running_minutes', 0) or 0)
+        except (TypeError, ValueError):
+            running = 0
+        if running < 24 * 60:
+            context_parts.append(
+                f"The {name} event has just begun!"
+            )
+        else:
+            context_parts.append(
+                f"The {name} event is still running (day "
+                f"{running // (24 * 60) + 1}). Everyone already knows it "
+                f"is on: do not say it started, is back or is here. "
+                f"Mention one concrete thing about it instead."
+            )
 
     elif event_type == 'holiday_end':
         name = extra_data.get('event_name', 'a holiday')
