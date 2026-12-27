@@ -150,3 +150,44 @@ def test_placeholder_items(name):
                                   'Contest Winner\'s Tabard', 'Adamantite Sharpening Stone', 'Robes of Insight'])
 def test_real_items(name):
     assert not is_placeholder_item(name)
+
+
+# -- a colon in a linked name is not a second speaker ------------------------------
+
+from chatter_shared import replace_placeholders  # noqa: E402
+from chatter_text import cleanup_message  # noqa: E402
+
+LINKED = [
+    ('oddly lucky drop: {{item:%s}}', 'item', 'Formula: Enchant Weapon, Lesser Beastslayer'),
+    ('{{item:%s}} dropped, epic plans!', 'item', 'Plans: Felfury Gauntlets'),
+    ('Is {{spell:%s}} worth the gold, or does it bite too hard?', 'spell', 'Shadow Word: Death'),
+    ('lfg for {{quest:%s}} in hellfire. Need his head.', 'quest', 'Wanted: Worg Master Kruush'),
+    ('for {{quest:%s}}, objectives are around the gateways, right?', 'quest',
+     'Mission: The Murketh and Shaadraz Gateways'),
+    ('{{quest:%s}} done, that was a long one.', 'quest', 'The Ring of Blood: Rokdar the Sundered Lord'),
+]
+
+
+@pytest.mark.parametrize('template,kind,name', LINKED)
+def test_linked_names_with_a_colon_are_not_cut(template, kind, name):
+    data = {f'{kind}_data': {f'{kind}_id': 7, f'{kind}_name': name}}
+    before, after = (template % name).split('{{%s:%s}}' % (kind, name))
+    for text in (cleanup_message(replace_placeholders(template % name, **data)),
+                 replace_placeholders(cleanup_message(template % name), **data)):
+        assert f'|h[{name}]|h|r' in text
+        assert text.startswith(before) and text.endswith(after)
+        assert '{' not in text and '}' not in text
+
+
+@pytest.mark.parametrize('text', [
+    'anyone selling a Recipe: Haste Potion today?',
+    'the priest forgot Power Word: Fortitude again',
+])
+def test_plain_text_game_names_are_not_cut(text):
+    assert cleanup_message(text) == text
+
+
+def test_a_real_second_speaker_is_still_cut():
+    link = '|cFF1eff00|Hitem:22913:0:0:0:0:0:0:0|h[Recipe: Haste Potion]|h|r'
+    assert cleanup_message('Well fought out there! Cylaea: Hold, do you smell that?') == 'Well fought out there!'
+    assert cleanup_message(f'nice, {link} dropped. Cylaea: grats!') == f'nice, {link} dropped'

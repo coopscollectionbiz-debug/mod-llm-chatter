@@ -291,6 +291,22 @@ def _sanitize_action(raw_action) -> Optional[str]:
     return action
 
 
+# Text whose colon belongs to a game name: a WoW link, an unresolved
+# {item:...} placeholder, or a [bracketed name]. Live 2026-12-09 to 12-26:
+# 26 General lines were cut inside such a link ("WTS {|cFF1eff00|Hitem:...|h[").
+_NAMED_SPAN = re.compile(
+    r'\|c[0-9a-fA-F]{8}\|H[^|]*\|h\[[^\]]*\]\|h\|r'
+    r'|\{(?:quest|item|spell):[^}]*\}'
+    r'|\[[^\]]*\]'
+)
+# "Name: " starting a second speaker's line, but not the first word of a
+# game name written as plain text ("Recipe: Haste Potion", "Power Word: Shield").
+_SECOND_SPEAKER = re.compile(
+    r'\b(?!(?:Recipe|Pattern|Plans|Formula|Schematic|Design|Codex|Manual|'
+    r'Tome|Technique|Wanted|Word):)[A-Z][a-z]{2,}:\s'
+)
+
+
 def cleanup_message(
     message: str, action: str = None
 ) -> str:
@@ -346,8 +362,13 @@ def cleanup_message(
     # the first 20 characters (to avoid false-matching
     # legitimate uses at the start of a message).
     if len(result) > 20:
-        second_speaker = re.search(
-            r'\b[A-Z][a-z]{2,}:\s', result[20:]
+        # Links, placeholders and [names] are masked first
+        # (same length): "[Recipe: Haste Potion]" is not a
+        # speaker called Recipe.
+        second_speaker = _SECOND_SPEAKER.search(
+            _NAMED_SPAN.sub(
+                lambda m: '#' * len(m.group(0)), result
+            )[20:]
         )
         if second_speaker:
             cut_pos = 20 + second_speaker.start()
