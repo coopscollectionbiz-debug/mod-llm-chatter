@@ -554,6 +554,13 @@ void HandleGroupLootEventImpl(
 
     if (quality < 2)
         return;
+
+    // Badges and emblems are epic quality but every boss
+    // hands one to everybody: not a lucky drop.
+    if (tmpl->IsCurrencyToken()
+        || tmpl->Class == ITEM_CLASS_MONEY)
+        return;
+
     std::string itemName = tmpl->Name1;
     uint32 itemEntry = item->GetEntry();
 
@@ -580,17 +587,16 @@ void HandleGroupLootEventImpl(
         group->GetGUID().GetCounter();
 
     time_t now = time(nullptr);
-    if (quality < 4)
-    {
-        if (IsGroupCooldownActive(
-                _groupLootCooldowns, groupId, now,
-                (time_t)sLLMChatterConfig
-                    ->_groupLootCooldown))
-            return;
-    }
-
-    SetGroupCooldown(
-        _groupLootCooldowns, groupId, now);
+    LLMChatterLootPolicy::Limits limits;
+    limits.cooldown =
+        sLLMChatterConfig->_groupLootCooldown;
+    limits.epicCooldown =
+        sLLMChatterConfig->_groupLootEpicCooldown;
+    limits.repeatWindow =
+        sLLMChatterConfig->_groupLootRepeatSeconds;
+    if (!_groupLootGate.TryAcquire(
+            groupId, itemEntry, quality, now, limits))
+        return;
 
     std::string looterName = player->GetName();
 

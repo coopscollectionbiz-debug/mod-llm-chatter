@@ -147,6 +147,10 @@ def reset():
 # (traits and memories are still set up) and skip the hidden farewell too.
 
 _GREETING_WINDOW_SECONDS = 60
+# A raid filling up over several minutes stayed under the per-minute limit and
+# still heard ten join lines in three minutes (live 2026-12-02), so join chatter
+# also has a longer budget.
+_GREETING_LONG_WINDOW_SECONDS = 300
 _greetings = {}  # group_id -> deque of monotonic times
 
 
@@ -157,14 +161,19 @@ def greeting_slot(group_id, config=None, now=None):
         limit = int((config or {}).get('LLMChatter.GroupChatter.GreetingsPerMinute', 3))
     except (TypeError, ValueError):
         limit = 3
+    try:
+        long_limit = int((config or {}).get('LLMChatter.GroupChatter.GreetingsPerFiveMinutes', 4))
+    except (TypeError, ValueError):
+        long_limit = 4
     if limit <= 0:
         return True
     now = time.monotonic() if now is None else now
     with _lock:
         times = _greetings.setdefault(int(group_id or 0), deque())
-        while times and now - times[0] >= _GREETING_WINDOW_SECONDS:
+        while times and now - times[0] >= _GREETING_LONG_WINDOW_SECONDS:
             times.popleft()
-        if len(times) >= limit:
+        recent = sum(1 for t in times if now - t < _GREETING_WINDOW_SECONDS)
+        if recent >= limit or (long_limit > 0 and len(times) >= long_limit):
             allowed = False
         else:
             times.append(now)

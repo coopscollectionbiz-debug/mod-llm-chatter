@@ -810,7 +810,7 @@ std::unordered_map<uint64, time_t>
 // -- Per-group cooldown maps --
 std::map<uint32, time_t> _groupKillCooldowns;
 std::map<uint32, time_t> _groupDeathCooldowns;
-std::map<uint32, time_t> _groupLootCooldowns;
+LLMChatterLootPolicy::LootReactionGate _groupLootGate;
 std::map<uint32, time_t> _groupPlayerMsgCooldowns;
 std::map<uint32, time_t> _groupCombatCooldowns;
 std::unordered_map<uint32, time_t>
@@ -1195,7 +1195,7 @@ void CleanupGroupSession(uint32 groupId)
         _groupCooldownMutex);
     _groupKillCooldowns.erase(groupId);
     _groupDeathCooldowns.erase(groupId);
-    _groupLootCooldowns.erase(groupId);
+    _groupLootGate.Forget(groupId);
     _groupPlayerMsgCooldowns.erase(groupId);
     _groupCombatCooldowns.erase(groupId);
     _groupSpellCooldowns.erase(groupId);

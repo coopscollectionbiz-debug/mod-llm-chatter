@@ -246,6 +246,22 @@ std::vector<uint32> GetZonesWithRealPlayers()
     return GetCachedGeneralAudienceZones();
 }
 
+// Minutes since the current occurrence began, by the same arithmetic as
+// GameEventMgr::CheckOneGameEvent. A server restart or a repeated mention
+// must not make a ten-day holiday "just begun" again.
+static uint32 GetEventRunningMinutes(
+    GameEventData const& eventData)
+{
+    time_t const now = time(nullptr);
+    if (eventData.Start <= 1 || now <= eventData.Start)
+        return 0;
+    time_t elapsed = now - eventData.Start;
+    if (eventData.Occurence)
+        elapsed %= static_cast<time_t>(
+            eventData.Occurence) * MINUTE;
+    return static_cast<uint32>(elapsed / MINUTE);
+}
+
 static void QueueHolidayForZones(
     uint16 eventId,
     const std::string& eventType = "holiday_start")
@@ -253,6 +269,14 @@ static void QueueHolidayForZones(
     GameEventMgr::GameEventDataMap const& events =
         sGameEventMgr->GetEventMap();
     GameEventData const& eventData = events[eventId];
+
+    uint32 const runningMinutes =
+        GetEventRunningMinutes(eventData);
+    uint32 const cooldownSeconds =
+        eventType == "holiday_start"
+            && runningMinutes >= DAY / MINUTE
+        ? sLLMChatterConfig->_holidayRunningCooldownSeconds
+        : sLLMChatterConfig->_holidayCooldownSeconds;
 
     std::vector<uint32> playerZones =
         GetZonesWithRealPlayers();
@@ -272,13 +296,14 @@ static void QueueHolidayForZones(
             "{\"event_name\":\""
             + ChatterJsonEscape(eventData.Description)
             + "\",\"zone_id\":"
-            + std::to_string(zoneId) + "}";
+            + std::to_string(zoneId)
+            + ",\"running_minutes\":"
+            + std::to_string(runningMinutes) + "}";
 
         QueueAmbientEvent(
             eventType, "global",
             zoneId, 0, cooldownKey,
-            sLLMChatterConfig
-                ->_holidayCooldownSeconds,
+            cooldownSeconds,
             0, "", 0, "",
             eventId, extraData);
     }

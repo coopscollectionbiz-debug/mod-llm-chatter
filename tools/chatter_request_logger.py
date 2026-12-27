@@ -9,6 +9,9 @@ Config keys (all [BRIDGE]):
   LLMChatter.RequestLog.Path       (default see below)
   LLMChatter.RequestLog.MaxSizeMB  (default 50)
 
+Calls made for a private whisper are written with the prompt and response
+replaced by "[redacted whisper]", the same as the eval log.
+
 Only imports stdlib — no circular dependency risk.
 """
 
@@ -27,6 +30,18 @@ _lock = threading.Lock()
 _seq = 0
 
 _DEFAULT_PATH = '/logs/llm_requests.jsonl'
+_REDACTED = '[redacted whisper]'
+
+
+def _is_private(label) -> bool:
+    """Whisper calls are redacted, as in the eval log. Fails closed."""
+    if 'whisper' in str(label or ''):
+        return True
+    try:
+        from chatter_evallog import is_private
+        return is_private(label)
+    except Exception:
+        return True
 
 
 def init_request_logger(config: dict) -> None:
@@ -125,6 +140,13 @@ def log_request(
     global _seq
 
     ts = datetime.now(timezone.utc).isoformat()
+
+    # Private whispers never reach this log: the prompt carries the
+    # whisper text and the response is the private reply.
+    if _is_private(label):
+        prompt = response = _REDACTED
+        if system_prompt is not None:
+            system_prompt = _REDACTED
 
     with _lock:
         _seq += 1

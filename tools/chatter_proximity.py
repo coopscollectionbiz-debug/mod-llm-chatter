@@ -706,6 +706,9 @@ def _conversation_prompt(
     )
     if is_roleplay(mode) or not has_playerbot:
         topic = random.choice(PROXIMITY_CHAT_TOPICS)
+    elif not has_npc:
+        # Bots only: a villager topic would make players sound like NPCs.
+        topic = random.choice(PROXIMITY_PLAYER_CHAT_TOPICS)
     else:
         topic = (
             "NPC angle: " + random.choice(PROXIMITY_CHAT_TOPICS)
@@ -792,7 +795,10 @@ def _conversation_prompt(
     lines.extend(_location_lines(
         extra, mode, participants
     ))
-    lines.extend(_mixed_voice_guidance(mode))
+    if has_npc:
+        lines.extend(_mixed_voice_guidance(mode))
+    else:
+        lines.append(build_player_chat_guidance(mode, 'say'))
 
     addressable = list(nearby_names)
     if player_addressed and player_name:
@@ -1809,7 +1815,8 @@ def handle_proximity_player_say(
     player_message = extra.get(
         'player_message', ''
     )
-    if not player_message:
+    from chatter_group import is_addon_announcement
+    if not player_message or is_addon_announcement(player_message):
         _mark_event(db, event_id, 'skipped')
         return False
 

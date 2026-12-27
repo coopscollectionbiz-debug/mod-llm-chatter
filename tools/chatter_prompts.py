@@ -1768,6 +1768,7 @@ def build_event_conversation_prompt(
     )
     is_holiday = (
         'event has just begun' in event_context.lower()
+        or 'event is still running' in event_context.lower()
         or 'event is coming to an end'
         in event_context.lower()
     )

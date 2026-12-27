@@ -763,11 +763,24 @@ LLMChatter.ZoneIntrusion.Enable = 1
 LLMChatter.GroupChatter.GreetingsPerMinute = 3
 
 #
+#   LLMChatter.GroupChatter.GreetingsPerFiveMinutes
+#       Most join lines (greetings, welcomes and composition comments) one
+#       group hears in any five minutes. A raid filling up slowly stays
+#       under the per-minute limit; this stops it hearing a hello every
+#       few seconds for minutes on end.
+#       Format: whole number; 0 disables this limit.
+#       Default: 4
+#       [BRIDGE]
+#
+LLMChatter.GroupChatter.GreetingsPerFiveMinutes = 4
+
+#
 #   LLMChatter.GroupChatter.JoinBatchGreeters
 #       Bots that greet per join batch (several bots joining within
 #       JoinDebounceSec). The rest of the batch joins quietly, with no
-#       model call; the welcome from an existing member then shares the
-#       GreetingsPerMinute budget. Stops a raid filling up from hearing
+#       model call. The welcome from an existing member and the group
+#       composition comment share the GreetingsPerMinute and
+#       GreetingsPerFiveMinutes budgets, for single joins too. Stops a raid filling up from hearing
 #       several near-identical "hi all, what's the plan" lines.
 #       Format: whole number; 0 = every bot in the batch may greet and
 #       the welcome is not budgeted (behaviour before 2.0).
@@ -1035,6 +1048,14 @@ LLMChatter.DayNightCooldownSeconds = 7200
 #       Default: 1800 (30 minutes)
 #
 LLMChatter.HolidayCooldownSeconds = 1800
+
+#
+#   LLMChatter.HolidayRunningCooldownSeconds
+#       Per-zone cooldown for holiday mentions once the
+#       holiday has been running for a day.
+#       Default: 14400 (4 hours)
+#
+LLMChatter.HolidayRunningCooldownSeconds = 14400
 
 #
 #   LLMChatter.HolidayCityChance
@@ -1638,6 +1659,23 @@ LLMChatter.GroupChatter.LootChanceOrange = 100
 #       Default: 60
 #
 LLMChatter.GroupChatter.LootCooldown = 60
+
+#
+#   LLMChatter.GroupChatter.LootEpicCooldown
+#       Minimum seconds between reactions to epic loot in
+#       the same group. Legendary items are never held
+#       back. Badges and emblems never cause a reaction.
+#       Default: 20
+#
+LLMChatter.GroupChatter.LootEpicCooldown = 20
+
+#
+#   LLMChatter.GroupChatter.LootRepeatSeconds
+#       The same item gets no second reaction in the same
+#       group for this many seconds. 0 = no limit.
+#       Default: 600
+#
+LLMChatter.GroupChatter.LootRepeatSeconds = 600
 
 #
 #   LLMChatter.GroupChatter.ResurrectChance

@@ -1,6 +1,7 @@
 """DB/query helpers extracted from chatter_shared (N15/N16)."""
 
 import logging
+import re
 import threading
 import time
 from typing import Dict, List, Optional, Tuple
@@ -1734,7 +1735,8 @@ def query_live_auction_market(
             LIMIT %s
         """, (max(1, int(limit)),))
 
-        rows = cursor.fetchall()
+        rows = [row for row in cursor.fetchall()
+                if not is_placeholder_item(row.get('name'))]
         db.close()
 
         return rows
@@ -1745,6 +1747,20 @@ def query_live_auction_market(
             exc,
         )
         return []
+
+
+# Developer and placeholder items that sit in item_template but no player can
+# own. The SQL name filters only catch a leading "Test"; live 2026-12-02 a
+# template Trade line advertised "lf [1500 Test sword 80 purple]" (entry 19457).
+_PLACEHOLDER_ITEM = re.compile(
+    r'\b(?:test|testing|deprecated|unused|placeholder|dnd|debug)\b'
+    r'|^(?:zz|xx)|^\d+\s', re.I)
+
+
+def is_placeholder_item(name) -> bool:
+    """True for an item name no player could own (test, deprecated, internal)."""
+    name = str(name or '').strip()
+    return not name or name.startswith('<') or bool(_PLACEHOLDER_ITEM.search(name))
 
 
 # Cached pool for ambient city Trade advertisements.
@@ -1865,7 +1881,8 @@ def query_city_trade_items(
             ),
         )
 
-        rows = cursor.fetchall()
+        rows = [row for row in cursor.fetchall()
+                if not is_placeholder_item(row.get('item_name'))]
         db.close()
 
         _city_trade_item_cache[
@@ -2107,7 +2124,7 @@ def query_profession_services(
                     or ''
                 ).strip()
 
-                if not name:
+                if not name or is_placeholder_item(name):
                     continue
 
                 seen.add(entry)
