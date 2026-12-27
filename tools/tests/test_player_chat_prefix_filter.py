@@ -104,7 +104,7 @@ def test_all_player_chat_paths_filter_before_side_effects():
         (r"NormalizeChatTextForDb\s*\(",),
         (
             "INSERT INTO llm_group_chat_history",
-            "_groupPlayerMsgCooldowns.find",
+            "_groupPlayerMsgCooldowns, groupId",
             r'QueueChatterEvent\s*\(\s*"bot_group_player_msg"',
         ),
     )
